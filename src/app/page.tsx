@@ -80,6 +80,7 @@ export default function Home() {
   const [rendering, setRendering] = useState(false);
   const [ffmpegReady, setFfmpegReady] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [exportResolution, setExportResolution] = useState<"720p" | "1080p">("1080p");
   const [previewUrl, setPreviewUrl] = useState("");
   const [downloadUrl, setDownloadUrl] = useState("");
   const [manualEffects, setManualEffects] = useState<Record<number, { speed: number; zoom: boolean; shake: boolean }>>({});
@@ -335,6 +336,8 @@ export default function Home() {
     if (!clips.length || !plan || rendering) return;
     if (totalSize + (music?.size || 0) + (ambience?.size || 0) > 120 * 1024 * 1024) { setError("For this phone-friendly version, keep your clips and soundtrack combined under 120 MB."); return; }
     setRendering(true); setError(""); setProgress(0); setStatus("Preparing your edit…");
+    const outputWidth = exportResolution === "1080p" ? 1920 : 1280;
+    const outputHeight = exportResolution === "1080p" ? 1080 : 720;
     try {
       if (!ffmpegRef.current) await loadRenderer();
       const ffmpeg = ffmpegRef.current;
@@ -357,10 +360,10 @@ export default function Home() {
         const sourceDuration = Math.max(0.1, trimEnd - trimStart);
         const pts = (1 / speed).toFixed(5);
         const baseScale = effect?.shake
-          ? "scale=1382:778:force_original_aspect_ratio=increase,crop=1280:720:x='(iw-ow)/2+10*sin(t*42)':y='(ih-oh)/2+10*cos(t*37)'"
-          : "scale=1280:720:force_original_aspect_ratio=increase,crop=1280:720";
+          ? `scale=${outputWidth + 102}:${outputHeight + 58}:force_original_aspect_ratio=increase,crop=${outputWidth}:${outputHeight}:x='(iw-ow)/2+10*sin(t*42)':y='(ih-oh)/2+10*cos(t*37)'`
+          : `scale=${outputWidth}:${outputHeight}:force_original_aspect_ratio=increase,crop=${outputWidth}:${outputHeight}`;
         const motionZoom = effect?.zoom
-          ? ",zoompan=z='min(zoom+0.0012,1.07)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1280x720:fps=30"
+          ? ",zoompan=z='min(zoom+0.0012,1.07)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${outputWidth}x${outputHeight}:fps=30"
           : ",fps=30";
         const fadeFilters = transitionStyle === "fade" ? ",fade=t=in:st=0:d=0.18,fade=t=out:st=" + Math.max(0, sourceDuration / speed - 0.18).toFixed(3) + ":d=0.18" : "";
         const videoFilter = "setpts=" + pts + "*PTS," + baseScale + motionZoom + ",setsar=1,eq=contrast=1.06:saturation=1.12:brightness=0.01" + fadeFilters;
@@ -401,7 +404,7 @@ export default function Home() {
         setStatus("Rendering title, caption and timed caption overlays…");
         const makeOverlay = async (name: string, draw: (ctx: CanvasRenderingContext2D) => void) => {
           const canvas = document.createElement("canvas");
-          canvas.width = 1280; canvas.height = 720;
+          canvas.width = outputWidth; canvas.height = outputHeight;
           const ctx = canvas.getContext("2d");
           if (!ctx) throw new Error("Could not create the text overlay.");
           draw(ctx);
@@ -422,7 +425,7 @@ export default function Home() {
           if (line) lines.push(line);
           lines.slice(0, 3).forEach((item, i) => {
             ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.fillStyle = "#ffffff";
-            ctx.textAlign = "center"; ctx.strokeText(item, 640, y + i * lineHeight, maxWidth); ctx.fillText(item, 640, y + i * lineHeight, maxWidth);
+            ctx.textAlign = "center"; ctx.strokeText(item, outputWidth / 2, y + i * lineHeight, maxWidth); ctx.fillText(item, outputWidth / 2, y + i * lineHeight, maxWidth);
           });
         };
         const overlayInputs: string[] = [];
@@ -431,8 +434,8 @@ export default function Home() {
         let inputIndex = 1;
         if (titleText.trim() || captionText.trim()) {
           await makeOverlay("butcher-text.png", ctx => {
-            if (titleText.trim()) drawLines(ctx, titleText, 92, "bold 48px Arial", 1080, 58);
-            if (captionText.trim()) drawLines(ctx, captionText, 620, "bold 34px Arial", 1080, 44);
+            if (titleText.trim()) drawLines(ctx, titleText, 92 * (outputHeight / 720), `bold ${48 * (outputHeight / 720)}px Arial`, outputWidth * 0.84, 58 * (outputHeight / 720));
+            if (captionText.trim()) drawLines(ctx, captionText, 620 * (outputHeight / 720), `bold ${34 * (outputHeight / 720)}px Arial`, outputWidth * 0.84, 44 * (outputHeight / 720));
           });
           overlayInputs.push("-i", "butcher-text.png");
           const next = "[v" + inputIndex + "]";
@@ -442,7 +445,7 @@ export default function Home() {
         for (let cueIndex = 0; cueIndex < captionCues.length; cueIndex++) {
           const cue = captionCues[cueIndex];
           const fileName = "butcher-cue-" + cueIndex + ".png";
-          await makeOverlay(fileName, ctx => drawLines(ctx, cue.text, 625, "bold 38px Arial", 1080, 48));
+          await makeOverlay(fileName, ctx => drawLines(ctx, cue.text, 625 * (outputHeight / 720), `bold ${38 * (outputHeight / 720)}px Arial`, outputWidth * 0.84, 48 * (outputHeight / 720)));
           overlayInputs.push("-i", fileName);
           const next = "[v" + inputIndex + "]";
           const enable = "between(t," + Math.max(0, cue.start).toFixed(3) + "," + Math.max(cue.start + 0.1, cue.end).toFixed(3) + ")";
@@ -517,7 +520,7 @@ export default function Home() {
           <section className="rounded-2xl border border-white/10 bg-[#111316] p-4 sm:p-6"><div className="mb-4 flex items-center gap-3"><div className="rounded-xl bg-red-500/10 p-2 text-red-400"><WandSparkles size={20}/></div><div><h3 className="font-bold">05 / Creative direction</h3><p className="text-xs text-zinc-500">Describe the narrative edit</p></div></div><textarea value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="Example: Make a cinematic Gojo story edit. Begin with a quiet emotional build-up, introduce tension, then move into the strongest action moments. Use deliberate pacing, smooth slow motion ideas, beat-matched cuts, atmospheric sound design and a clean cinematic colour grade." className="min-h-56 w-full resize-y rounded-xl border border-zinc-800 bg-[#090a0c] p-4 text-sm leading-6 outline-none placeholder:text-zinc-600 focus:border-red-500/70"/><p className="mt-3 text-xs text-zinc-500">Gemini analyses the sampled frames and proposes the clip order and story structure.</p><button disabled={!clips.length || !prompt.trim() || loading} onClick={generateEditingPlan} className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl bg-red-600 px-4 py-4 text-sm font-black tracking-wide hover:bg-red-500 disabled:opacity-40">{loading ? <LoaderCircle size={19} className="animate-spin"/> : <Sparkles size={19}/>} {loading ? "ANALYSING FOOTAGE…" : "ANALYSE CLIPS WITH GEMINI"} </button></section>
         </div>
         <section className="mt-5 rounded-2xl border border-white/10 bg-[#111316] p-4 sm:p-6"><div className="mb-4 flex items-center gap-3"><Scissors className="text-red-400"/><div><h3 className="font-bold">06 / AI narrative blueprint</h3><p className="text-xs text-zinc-500">Visual analysis and suggested story order</p></div></div><div className="min-h-32 rounded-xl border border-zinc-800 bg-[#090a0c] p-4">{loading ? <div className="flex min-h-24 flex-col items-center justify-center text-center"><LoaderCircle size={28} className="mb-3 animate-spin text-red-400"/><p className="text-sm">{status}</p></div> : plan ? <div className="space-y-3 text-sm text-zinc-200"><p className="font-bold text-white">{plan.title || "Your narrative edit plan"}</p>{plan.storyArc && <p className="leading-6 text-zinc-300">{plan.storyArc}</p>}<p className="text-xs font-semibold uppercase tracking-wider text-red-300">Suggested clip order</p><p>{(plan.clipOrder || clips.map((_, i) => i)).map(i => clips[i]?.name || ("Clip " + (i + 1))).join(" → ")}</p>{plan.clipEffects && <div className="space-y-2 rounded-lg border border-white/5 bg-white/[0.03] p-3"><p className="text-xs font-semibold uppercase tracking-wider text-red-300">Executable clip treatments</p>{plan.clipEffects.map(effect => <p key={effect.clipIndex} className="text-xs text-zinc-300"><b>{clips[effect.clipIndex]?.name || ("Clip " + (effect.clipIndex + 1))}:</b> {effect.speed === 0.5 ? "50% slow motion" : effect.speed === 0.75 ? "75% slow motion" : "normal speed"}{effect.zoom ? " · animated push-in zoom" : ""}{effect.reason ? " — " + effect.reason : ""}</p>)}</div>}{plan.transitions && <p><b>Transitions:</b> {plan.transitions}</p>}{plan.colorGrade && <p><b>Colour:</b> {plan.colorGrade}</p>}{plan.soundDesign && <p><b>Sound:</b> {plan.soundDesign}</p>}{plan.notes?.map((note, i) => <p key={i}>• {note}</p>)}<details className="pt-2 text-xs text-zinc-500"><summary className="cursor-pointer">Full Gemini analysis</summary><pre className="mt-2 whitespace-pre-wrap font-sans leading-6">{planText}</pre></details></div> : <div className="flex min-h-24 flex-col items-center justify-center text-center"><Film size={30} className="mb-2 text-zinc-600"/><p className="text-sm text-zinc-400">Select clips and run Gemini analysis to build the edit plan.</p></div>}</div>
-          {plan && <div className="mt-5 rounded-xl border border-white/10 bg-black/20 p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><h3 className="font-bold">07 / Render your MP4</h3><p className="text-xs text-zinc-500">Split segments · source trimming · fade transitions · title/caption overlays · clip effects · mixed soundtrack</p></div><button disabled={rendering} onClick={ffmpegReady ? renderVideo : loadRenderer} className="flex items-center justify-center gap-2 rounded-lg border border-red-500/40 px-4 py-3 text-xs font-bold text-red-300 hover:bg-red-500/10 disabled:opacity-40">{rendering ? <LoaderCircle size={16} className="animate-spin"/> : <RefreshCw size={16}/>} {ffmpegReady ? "RENDER MP4" : "LOAD VIDEO ENGINE"}</button></div>{rendering && <div className="mt-4 h-2 overflow-hidden rounded-full bg-zinc-800"><div className="h-full bg-red-500 transition-all" style={{width: progress + "%"}}/></div>}{previewUrl && <div className="mt-4 space-y-3"><video src={previewUrl} controls playsInline className="w-full rounded-xl bg-black"/><a href={downloadUrl} download="butcher-ai-edit.mp4" className="flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-3 text-sm font-bold hover:bg-red-500"><Download size={17}/> SAVE FINAL MP4</a></div>}</div>}
+          {plan && <div className="mt-5 rounded-xl border border-white/10 bg-black/20 p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><h3 className="font-bold">07 / Render your MP4</h3><p className="text-xs text-zinc-500">Split segments · source trimming · fade transitions · title/caption overlays · clip effects · mixed soundtrack</p><label className="mt-2 block text-[10px] font-bold tracking-widest text-zinc-500">EXPORT QUALITY<select value={exportResolution} onChange={event => setExportResolution(event.target.value as "720p" | "1080p")} className="mt-1 rounded-lg border border-zinc-700 bg-[#090a0c] p-2 text-xs text-white"><option value="720p">720p · faster on phones</option><option value="1080p">1080p · Full HD</option></select></label></div><button disabled={rendering} onClick={ffmpegReady ? renderVideo : loadRenderer} className="flex items-center justify-center gap-2 rounded-lg border border-red-500/40 px-4 py-3 text-xs font-bold text-red-300 hover:bg-red-500/10 disabled:opacity-40">{rendering ? <LoaderCircle size={16} className="animate-spin"/> : <RefreshCw size={16}/>} {ffmpegReady ? "RENDER MP4" : "LOAD VIDEO ENGINE"}</button></div>{rendering && <div className="mt-4 h-2 overflow-hidden rounded-full bg-zinc-800"><div className="h-full bg-red-500 transition-all" style={{width: progress + "%"}}/></div>}{previewUrl && <div className="mt-4 space-y-3"><video src={previewUrl} controls playsInline className="w-full rounded-xl bg-black"/><a href={downloadUrl} download="butcher-ai-edit.mp4" className="flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-3 text-sm font-bold hover:bg-red-500"><Download size={17}/> SAVE FINAL MP4</a></div>}</div>}
           {status && <p className="mt-3 text-xs text-zinc-400">{status}</p>}{error && <div role="alert" className="mt-4 flex gap-2 rounded-xl border border-red-800/60 bg-red-950/20 p-3 text-sm text-red-300"><AlertCircle size={18} className="shrink-0"/>{error}</div>}
         </section>
         <div className="mt-5 rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-5 text-zinc-400"><b className="text-amber-300">Current rendering limits:</b> Gemini analyses three still frames per clip and three from the reference, not full motion or soundtrack. You can reorder clips, set source in/out points, and set speed, cinematic push-in zoom and a basic impact-shake crop per clip. The timeline shows the ordered video segments. FFmpeg applies those treatments plus a subtle cinematic grade before joining clips with clean cuts. Tempo estimation and soundtrack mixing are now available. Beat-aware trim snapping, drag-to-reorder video clips, local save/restore of edit versions and two independently volume-controlled audio inputs are now available. Automatic speech transcription, fully independent draggable video/audio/text tracks, optical-flow interpolation and reference-generated transitions remain future work. Processing happens in the browser and may be slow on phones. Keep clips short and small for the first test.</div>
