@@ -26,7 +26,7 @@ export async function POST(request: Request) {
       "Transcribe the spoken words in this audio. Return only JSON in this exact shape: {\"segments\":[{\"text\":\"spoken words\",\"start\":0.0,\"end\":1.8}]}. Include accurate start and end times in seconds for each short caption segment. Keep the original language and wording. Do not invent speech. Split long speech into readable caption segments, normally 2–8 words each. If no speech is audible, return {\"segments\":[]}.",
       { inlineData: { data: bytes.toString("base64"), mimeType: file.type } }
     ]);
-    const raw = result.response.text().replace(/^\`\`\`(?:json)?\\s*/i, "").replace(/\\s*\`\`\`$/, "");
+    const raw = result.response.text();
     const parsed = JSON.parse(raw) as { segments?: TranscriptSegment[] };
     const segments = Array.isArray(parsed.segments) ? parsed.segments.slice(0, 300).flatMap(segment => {
       if (!segment || typeof segment.text !== "string") return [];
