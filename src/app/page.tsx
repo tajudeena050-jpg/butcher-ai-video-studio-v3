@@ -117,6 +117,13 @@ export default function Home() {
   const [captionCues, setCaptionCues] = useState<CaptionCue[]>([]);
   const [activePreviewIndex, setActivePreviewIndex] = useState(0);
   const [clipPreviewUrls, setClipPreviewUrls] = useState<string[]>([]);
+  const [referencePreviewUrl, setReferencePreviewUrl] = useState("");
+  useEffect(() => {
+    if (!reference) { setReferencePreviewUrl(""); return; }
+    const url = URL.createObjectURL(reference);
+    setReferencePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [reference]);
   useEffect(() => {
     const urls = clips.map(file => URL.createObjectURL(file));
     setClipPreviewUrls(urls);
