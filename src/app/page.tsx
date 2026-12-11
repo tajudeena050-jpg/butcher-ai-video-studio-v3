@@ -93,6 +93,14 @@ export default function Home() {
   const [versions, setVersions] = useState<Array<{ savedAt: string; prompt: string; order: number[]; trims: Record<number, TrimRange>; effects: Record<number, { speed: number; zoom: boolean; shake: boolean }>; titleText: string; transitionStyle: "cut" | "fade" }>>([]);
   const [draggedClip, setDraggedClip] = useState<number | null>(null);
   const [captionCues, setCaptionCues] = useState<CaptionCue[]>([]);
+  const [activePreviewIndex, setActivePreviewIndex] = useState(0);
+  const [clipPreviewUrls, setClipPreviewUrls] = useState<string[]>([]);
+  useEffect(() => {
+    const urls = clips.map(file => URL.createObjectURL(file));
+    setClipPreviewUrls(urls);
+    setActivePreviewIndex(index => Math.min(index, Math.max(0, urls.length - 1)));
+    return () => urls.forEach(url => URL.revokeObjectURL(url));
+  }, [clips]);
   const [cueText, setCueText] = useState("");
   const [cueStart, setCueStart] = useState("0");
   const [cueEnd, setCueEnd] = useState("2");
@@ -461,6 +469,39 @@ export default function Home() {
       <header className="sticky top-0 z-20 border-b border-white/10 bg-[#08090b]/95 backdrop-blur"><div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6"><div><h1 className="text-lg font-black tracking-[0.16em] sm:text-xl">BUTCHER <span className="text-red-500">AI</span></h1><p className="text-[10px] tracking-[0.28em] text-zinc-500">VIDEO STUDIO</p></div><span className="rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[10px] font-bold tracking-wider text-red-300">NARRATIVE WORKSPACE</span></div></header>
       <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
         <div className="mb-8 max-w-3xl"><p className="mb-3 flex items-center gap-2 text-xs font-bold tracking-[0.25em] text-red-400"><Clapperboard size={15}/> STORY-DRIVEN VIDEO EDITING</p><h2 className="text-3xl font-black leading-tight sm:text-5xl">TURN YOUR CLIPS INTO A <span className="text-red-500">STORY.</span></h2><p className="mt-4 max-w-2xl text-sm leading-6 text-zinc-400 sm:text-base">Gemini studies sampled frames from your footage and reference edit, then suggests a story order. Render a joined MP4 in your browser.</p></div>
+        <section className="studio-workspace mb-7 overflow-hidden rounded-2xl border border-white/10 bg-[#101216] shadow-2xl">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 px-4 py-3 sm:px-5">
+            <div className="flex items-center gap-2"><span className="h-2 w-2 rounded-full bg-red-500 shadow-[0_0_12px_#ef4444]"/><span className="text-xs font-bold tracking-[0.18em] text-zinc-300">BUTCHER EDITOR</span><span className="rounded-md border border-white/10 px-2 py-1 text-[9px] text-zinc-500">V3 WORKSPACE</span></div>
+            <div className="flex items-center gap-2 text-[10px] text-zinc-500"><span>16:9</span><span>·</span><span>Browser rendering</span><span>·</span><span>Autosave versions</span></div>
+          </div>
+          <div className="grid gap-0 xl:grid-cols-[minmax(0,1fr)_250px]">
+            <div className="min-w-0 border-b border-white/10 p-3 sm:p-4 xl:border-b-0 xl:border-r">
+              <div className="mb-3 flex items-center justify-between"><span className="text-[10px] font-bold tracking-[0.18em] text-zinc-400">CINEMATIC PREVIEW</span><span className="text-[10px] text-zinc-600">{clips.length ? "SOURCE MONITOR" : "AWAITING FOOTAGE"}</span></div>
+              <div className="relative flex aspect-video items-center justify-center overflow-hidden rounded-xl border border-white/10 bg-[radial-gradient(ellipse_at_center,#25282d_0%,#090a0c_72%)]">
+                {clips.length > 0 && clipPreviewUrls[activePreviewIndex] ? <video key={clipPreviewUrls[activePreviewIndex]} src={clipPreviewUrls[activePreviewIndex]} controls playsInline className="h-full w-full bg-black object-contain"/> : <div className="px-5 text-center"><div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-red-500/20 bg-red-500/10 text-red-400"><Clapperboard size={26}/></div><p className="text-sm font-semibold text-zinc-300">Your story starts here</p><p className="mt-1 text-xs text-zinc-600">Upload footage below to preview your first clip.</p></div>}
+              </div>
+              {clips.length > 0 && <div className="mt-3 flex gap-2 overflow-x-auto pb-1">{clips.map((file,index) => <button key={file.name+file.size+index} onClick={() => setActivePreviewIndex(index)} className={`min-w-0 max-w-44 flex-1 rounded-lg border px-3 py-2 text-left transition ${activePreviewIndex===index ? "border-red-500/60 bg-red-500/10" : "border-white/10 bg-black/20 hover:border-white/25"}`}><span className="block text-[9px] font-bold text-red-300">CLIP {String(index+1).padStart(2,"0")}</span><span className="mt-1 block truncate text-[10px] text-zinc-300">{file.name}</span></button>)}</div>}
+            </div>
+            <aside className="p-4">
+              <p className="mb-3 text-[10px] font-bold tracking-[0.18em] text-zinc-400">PROJECT MONITOR</p>
+              <div className="space-y-2">
+                <div className="rounded-lg border border-white/10 bg-black/20 p-3"><p className="text-[9px] text-zinc-500">MEDIA ASSETS</p><p className="mt-1 text-xl font-black">{clips.length}<span className="ml-1 text-[10px] font-medium text-zinc-500">/ 6 clips</span></p></div>
+                <div className="rounded-lg border border-white/10 bg-black/20 p-3"><p className="text-[9px] text-zinc-500">SOURCE FOOTAGE</p><p className="mt-1 text-sm font-bold">{(totalSize/1024/1024).toFixed(1)} MB</p></div>
+                <div className="rounded-lg border border-white/10 bg-black/20 p-3"><p className="text-[9px] text-zinc-500">AI STATUS</p><p className="mt-1 flex items-center gap-2 text-xs font-semibold text-zinc-300"><span className={`h-2 w-2 rounded-full ${plan ? "bg-emerald-400" : loading ? "animate-pulse bg-amber-400" : "bg-zinc-600"}`}/>{plan ? "Edit blueprint ready" : loading ? "Analysing footage" : "Ready for direction"}</p></div>
+                <div className="rounded-lg border border-red-500/20 bg-red-500/5 p-3"><p className="text-[9px] font-bold tracking-wider text-red-300">AI CREATIVE DESK</p><p className="mt-1 text-[11px] leading-5 text-zinc-400">Describe the mood, pacing and story. Gemini studies sampled frames and builds an edit blueprint.</p></div>
+              </div>
+            </aside>
+          </div>
+          <div className="border-t border-white/10 p-3 sm:p-4">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><span className="text-[10px] font-bold tracking-[0.18em] text-zinc-400">MULTI-LANE EDIT TIMELINE</span><span className="text-[9px] text-zinc-600">VIDEO · MUSIC · AMBIENCE · CAPTIONS</span></div>
+            <div className="space-y-2">
+              <div className="grid grid-cols-[74px_minmax(0,1fr)] items-center gap-2"><span className="text-[9px] font-bold text-red-300">VIDEO 01</span><div className="flex min-h-9 gap-1 overflow-hidden rounded-md bg-black/40 p-1">{(manualOrder ?? plan?.clipOrder ?? clips.map((_,i)=>i)).map((idx,pos)=><button key={idx} onClick={()=>setActivePreviewIndex(idx)} className={`min-w-0 flex-1 truncate rounded border px-2 text-[9px] font-semibold ${activePreviewIndex===idx ? "border-red-400/60 bg-red-500/20 text-red-200" : "border-red-500/20 bg-red-500/10 text-zinc-400"}`}>{clips[idx]?.name || "Empty clip"}</button>)}{!clips.length && <span className="px-2 py-2 text-[9px] text-zinc-700">Upload clips to populate this track</span>}</div></div>
+              <div className="grid grid-cols-[74px_minmax(0,1fr)] items-center gap-2"><span className="text-[9px] font-bold text-emerald-300">AUDIO 01</span><div className="flex min-h-8 items-center rounded-md border border-emerald-500/20 bg-emerald-500/10 px-3 text-[9px] text-emerald-200">{music ? music.name : "Add soundtrack in audio controls below"}</div></div>
+              <div className="grid grid-cols-[74px_minmax(0,1fr)] items-center gap-2"><span className="text-[9px] font-bold text-sky-300">AUDIO 02</span><div className="flex min-h-8 items-center rounded-md border border-sky-500/20 bg-sky-500/10 px-3 text-[9px] text-sky-200">{ambience ? ambience.name : "Optional ambience / second audio layer"}</div></div>
+              <div className="grid grid-cols-[74px_minmax(0,1fr)] items-center gap-2"><span className="text-[9px] font-bold text-violet-300">TEXT</span><div className="flex min-h-8 flex-wrap items-center gap-1 rounded-md bg-violet-500/5 px-2">{captionCues.length ? captionCues.map(cue=><span key={cue.id} className="rounded bg-violet-500/15 px-2 py-1 text-[9px] text-violet-200">{cue.start.toFixed(1)}–{cue.end.toFixed(1)}s · {cue.text}</span>) : <span className="text-[9px] text-zinc-600">Timed captions appear here when added</span>}</div></div>
+            </div>
+          </div>
+        </section>
         <div className="grid gap-5 lg:grid-cols-[1.05fr_0.95fr]">
           <section className="rounded-2xl border border-white/10 bg-[#111316] p-4 sm:p-6">
             <div className="mb-4 flex items-center justify-between gap-3"><div className="flex items-center gap-3"><div className="rounded-xl bg-red-500/10 p-2 text-red-400"><Video size={20}/></div><div><h3 className="font-bold">01 / Your footage</h3><p className="text-xs text-zinc-500">Up to 6 clips · timeline order, trim and tune effects manually</p></div></div><span className="text-xs text-zinc-500">{clips.length} selected</span></div>
