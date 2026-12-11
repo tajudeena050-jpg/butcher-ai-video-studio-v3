@@ -20,24 +20,36 @@ export async function POST(request: Request) {
 
     const parts: Array<string | { inlineData: { data: string; mimeType: string } }> = [
       `You are BUTCHER AI VIDEO STUDIO, a professional narrative video editor.
-The user asks: ${prompt}
+User's creative direction: ${prompt}
 
-Source clips (index is zero-based):
+Source clips (zero-based indices):
 ${clips.map((clip: {index:number;name:string;size:number}) => `Clip ${clip.index}: ${String(clip.name).slice(0,120)}`).join("\n")}
 
-You will receive labelled still frames sampled from the real source videos. Frames with clipIndex -1 belong to the optional style reference. Visually inspect every image. Use visible content to recommend a coherent story order. Do not claim to have watched motion or heard audio; these are still frames only.
+You receive three still frames per source clip and, if supplied, three still frames from a reference edit. Frames with clipIndex -1 are the reference. Inspect the images carefully. Infer a coherent story order and use the reference frames as visual-style guidance. These are still images: do not claim to have watched motion, measured original speed, or heard the soundtrack.
+
+Create an actionable edit decision list for the renderer. The renderer supports:
+- per-clip speed: exactly 1, 0.75, or 0.5 (0.5 is strong slow motion; use it selectively for visually important action/highlight moments, not every clip)
+- per-clip subtle animated centre push-in zoom: true or false
+- a consistent subtle cinematic colour treatment
+- clip ordering
+The renderer does NOT currently support beat detection, music analysis, optical-flow frame interpolation, captions, complex transitions, or arbitrary effects. Do not pretend those are rendered.
 
 Return ONLY valid JSON with this exact structure:
 {
  "title":"short edit title",
- "storyArc":"opening, development and climax in a few sentences",
+ "storyArc":"opening, build-up, climax and ending in a few sentences",
  "clipOrder":[0,1],
- "transitions":"practical transition recommendation",
- "colorGrade":"visual grade recommendation",
- "soundDesign":"music and sound design recommendation (not claiming audio was heard)",
- "notes":["short actionable note"]
+ "clipEffects":[
+   {"clipIndex":0,"speed":0.5,"zoom":true,"reason":"brief reason based on visible content"},
+   {"clipIndex":1,"speed":1,"zoom":false,"reason":"brief reason"}
+ ],
+ "transitions":"state honestly that the current renderer uses clean cuts between clips",
+ "colorGrade":"brief description of the subtle cinematic grade",
+ "soundDesign":"soundtrack recommendation only; do not claim audio was heard",
+ "notes":["short actionable editing note"]
 }
-clipOrder must contain each source clip index exactly once, in the recommended sequence. Use the actual clip indices from the list. Keep recommendations practical for a simple browser editor that currently joins full clips with straight cuts. Do not suggest unimplemented effects as if they will be rendered automatically.`,
+
+clipOrder must contain every source clip index exactly once. clipEffects must contain exactly one entry per source clip and use only the supported speeds 1, 0.75, or 0.5. Use slow motion only when the visible frame content suggests a highlight/action beat; if uncertain, choose 1.0. Set zoom true only for selected hero moments. Do not invent clips or content.`,
     ];
 
     for (const frame of frames) {
@@ -53,12 +65,12 @@ clipOrder must contain each source clip index exactly once, in the recommended s
     });
     const result = await model.generateContent(parts);
     const raw = result.response.text();
-    let editPlan;
+    let editPlan: any;
     try {
       const clean = raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "");
       editPlan = JSON.parse(clean);
     } catch {
-      return NextResponse.json({ success: true, plan: raw, editPlan: { clipOrder: clips.map((clip: {index:number}) => clip.index) } });
+      return NextResponse.json({ success: true, plan: raw, editPlan: { clipOrder: clips.map((clip: {index:number}) => clip.index), clipEffects: clips.map((clip: {index:number}) => ({ clipIndex: clip.index, speed: 1, zoom: false, reason: "Default safe edit." })) } });
     }
 
     const validIndices = new Set(clips.map((clip: {index:number}) => clip.index));
@@ -66,6 +78,17 @@ clipOrder must contain each source clip index exactly once, in the recommended s
     editPlan.clipOrder = [...new Set(proposed)];
     for (const clip of clips) if (!editPlan.clipOrder.includes(clip.index)) editPlan.clipOrder.push(clip.index);
 
+    const rawEffects = Array.isArray(editPlan.clipEffects) ? editPlan.clipEffects : [];
+    editPlan.clipEffects = clips.map((clip: {index:number}) => {
+      const found = rawEffects.find((item: any) => item && item.clipIndex === clip.index);
+      const speed = found?.speed === 0.5 || found?.speed === 0.75 ? found.speed : 1;
+      return {
+        clipIndex: clip.index,
+        speed,
+        zoom: found?.zoom === true,
+        reason: typeof found?.reason === "string" ? found.reason.slice(0, 220) : "Balanced pacing."
+      };
+    });
     return NextResponse.json({ success: true, plan: raw, editPlan });
   } catch (error) {
     console.error("Gemini visual analysis error:", error);
