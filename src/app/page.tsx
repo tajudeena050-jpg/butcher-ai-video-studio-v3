@@ -606,7 +606,7 @@ export default function Home() {
           await ffmpeg.writeFile(name, png);
         };
         const drawLines = (ctx: CanvasRenderingContext2D, value: string, y: number, font: string, maxWidth: number, lineHeight: number) => {
-          const words = value.trim().split(/\\s+/).filter(Boolean);
+          const words = value.trim().split(/\s+/).filter(Boolean);
           const lines: string[] = []; let line = "";
           ctx.font = font;
           for (const word of words) {
