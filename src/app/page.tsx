@@ -59,8 +59,9 @@ async function sampleVideo(file: File, clipIndex: number): Promise<FrameSample[]
       ? [["opening", 0.06], ["early", 0.27], ["middle", 0.5], ["late", 0.73], ["ending", 0.94]] as const
       : [["opening", 0.12], ["middle", 0.5], ["ending", 0.88]] as const;
     for (const [label, fraction] of samplePoints) {
+      const seeked = waitFor(video, "seeked");
       video.currentTime = Math.min(Math.max(0, video.duration * fraction), Math.max(0, video.duration - 0.08));
-      await waitFor(video, "seeked");
+      await seeked;
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       samples.push({ clipIndex, label, data: canvas.toDataURL("image/jpeg", 0.62).split(",")[1] });
     }
@@ -273,7 +274,10 @@ export default function Home() {
       const instruction = prompt.toLowerCase();
       const asksSlow = /slow[ -]?mo|slow motion/.test(instruction);
       const asksFast = /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction);
+      const explicitSpeed = instruction.match(/(?:^|\\s)(0\\.3|0\\.4|0\\.5|1\\.5|2)(?:x)?(?:\\s|$)/i);
+      const requestedSpeed = explicitSpeed ? Number(explicitSpeed[1]) : asksSlow ? 0.5 : asksFast ? 1.5 : null;
       const asksBeatSync = /beat[ -]?sync|sync (the )?cuts|cuts? on (the )?beat|on[- ]beat/.test(instruction);
+      if (asksBeatSync && !music) throw new Error("Import your song first so the editor can analyse its beat and align the cuts.");
       let renderTrims = trimRanges;
       if (asksBeatSync && music) {
         const detected = await analyseSoundtrack();
@@ -293,8 +297,7 @@ export default function Home() {
           renderTrims = synced;
         }
       }
-      if (asksSlow) editPlan.clipEffects = clips.map((_, clipIndex) => ({ ...(editPlan.clipEffects?.find(effect => effect.clipIndex === clipIndex) || { clipIndex }), clipIndex, speed: 0.5 }));
-      else if (asksFast) editPlan.clipEffects = clips.map((_, clipIndex) => ({ ...(editPlan.clipEffects?.find(effect => effect.clipIndex === clipIndex) || { clipIndex }), clipIndex, speed: 1.5 }));
+      if (requestedSpeed !== null) editPlan.clipEffects = clips.map((_, clipIndex) => ({ ...(editPlan.clipEffects?.find(effect => effect.clipIndex === clipIndex) || { clipIndex }), clipIndex, speed: requestedSpeed }));
       if (/no text|no captions|without text|clean video/.test(instruction)) {
         setTitleText(""); setCaptionText(""); setCaptionCues([]);
       }
@@ -491,7 +494,7 @@ export default function Home() {
       let previous: Uint8ClampedArray | null = null; let lastCut = 0; const cuts: number[] = [];
       const duration = Math.min(video.duration, 180);
       for (let time = 0.5; time < duration; time += 0.5) {
-        video.currentTime = time; await waitFor(video, "seeked"); ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        const seeked = waitFor(video, "seeked"); video.currentTime = time; await seeked; ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
         const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
         if (previous) {
           let difference = 0; let count = 0;
@@ -572,7 +575,8 @@ export default function Home() {
         const manual = manualEffects[sourceIndex];
         const effect = { ...aiEffect, ...manual };
         const instruction = prompt.toLowerCase();
-        const promptSpeed = /slow[ -]?mo|slow motion/.test(instruction) ? 0.5 : /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction) ? 1.5 : null;
+        const explicitSpeed = instruction.match(/(?:^|\\s)(0\\.3|0\\.4|0\\.5|1\\.5|2)(?:x)?(?:\\s|$)/i);
+        const promptSpeed = explicitSpeed ? Number(explicitSpeed[1]) : /slow[ -]?mo|slow motion/.test(instruction) ? 0.5 : /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction) ? 1.5 : null;
         const speed = promptSpeed ?? ([0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(effect?.speed)) ? Number(effect?.speed) : 1);
         const trim = activeTrims[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
         const trimStart = Math.max(0, Math.min(trim.start, Math.max(0, (clipDurations[sourceIndex] || trim.end) - 0.1)));
@@ -615,7 +619,8 @@ export default function Home() {
         const durations = uniqueOrder.map(sourceIndex => {
           const trim = activeTrims[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
           const instruction = prompt.toLowerCase();
-          const promptSpeed = /slow[ -]?mo|slow motion/.test(instruction) ? 0.5 : /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction) ? 1.5 : null;
+          const explicitSpeed = instruction.match(/(?:^|\\s)(0\\.3|0\\.4|0\\.5|1\\.5|2)(?:x)?(?:\\s|$)/i);
+          const promptSpeed = explicitSpeed ? Number(explicitSpeed[1]) : /slow[ -]?mo|slow motion/.test(instruction) ? 0.5 : /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction) ? 1.5 : null;
           const speed = promptSpeed ?? (manualEffects[sourceIndex]?.speed ?? activePlan.clipEffects?.find(item => item.clipIndex === sourceIndex)?.speed ?? 1);
           const safeSpeed = [0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(speed)) ? Number(speed) : 1;
           return Math.max(0.1, (trim.end - trim.start) / safeSpeed);
