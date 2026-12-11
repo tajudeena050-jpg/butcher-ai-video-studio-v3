@@ -274,7 +274,7 @@ export default function Home() {
       const instruction = prompt.toLowerCase();
       const asksSlow = /slow[ -]?mo|slow motion/.test(instruction);
       const asksFast = /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction);
-      const explicitSpeed = instruction.match(/(?:^|\\s)(0\\.3|0\\.4|0\\.5|1\\.5|2)(?:x)?(?:\\s|$)/i);
+      const explicitSpeed = instruction.match(/(?:^|\s)(0\.3|0\.4|0\.5|1\.5|2)(?:x)?(?:\s|$)/i);
       const requestedSpeed = explicitSpeed ? Number(explicitSpeed[1]) : asksSlow ? 0.5 : asksFast ? 1.5 : null;
       const asksBeatSync = /beat[ -]?sync|sync (the )?cuts|cuts? on (the )?beat|on[- ]beat/.test(instruction);
       if (asksBeatSync && !music) throw new Error("Import your song first so the editor can analyse its beat and align the cuts.");
@@ -575,7 +575,7 @@ export default function Home() {
         const manual = manualEffects[sourceIndex];
         const effect = { ...aiEffect, ...manual };
         const instruction = prompt.toLowerCase();
-        const explicitSpeed = instruction.match(/(?:^|\\s)(0\\.3|0\\.4|0\\.5|1\\.5|2)(?:x)?(?:\\s|$)/i);
+        const explicitSpeed = instruction.match(/(?:^|\s)(0\.3|0\.4|0\.5|1\.5|2)(?:x)?(?:\s|$)/i);
         const promptSpeed = explicitSpeed ? Number(explicitSpeed[1]) : /slow[ -]?mo|slow motion/.test(instruction) ? 0.5 : /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction) ? 1.5 : null;
         const speed = promptSpeed ?? ([0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(effect?.speed)) ? Number(effect?.speed) : 1);
         const trim = activeTrims[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
@@ -619,7 +619,7 @@ export default function Home() {
         const durations = uniqueOrder.map(sourceIndex => {
           const trim = activeTrims[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
           const instruction = prompt.toLowerCase();
-          const explicitSpeed = instruction.match(/(?:^|\\s)(0\\.3|0\\.4|0\\.5|1\\.5|2)(?:x)?(?:\\s|$)/i);
+          const explicitSpeed = instruction.match(/(?:^|\s)(0\.3|0\.4|0\.5|1\.5|2)(?:x)?(?:\s|$)/i);
           const promptSpeed = explicitSpeed ? Number(explicitSpeed[1]) : /slow[ -]?mo|slow motion/.test(instruction) ? 0.5 : /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction) ? 1.5 : null;
           const speed = promptSpeed ?? (manualEffects[sourceIndex]?.speed ?? activePlan.clipEffects?.find(item => item.clipIndex === sourceIndex)?.speed ?? 1);
           const safeSpeed = [0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(speed)) ? Number(speed) : 1;
