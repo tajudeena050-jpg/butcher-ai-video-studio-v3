@@ -32,7 +32,7 @@ Create an actionable edit decision list for the renderer. The renderer supports:
 - per-clip subtle animated centre push-in zoom: true or false
 - a consistent subtle cinematic colour treatment
 - clip ordering
-The renderer does NOT currently support beat detection, music analysis, optical-flow frame interpolation, captions, complex transitions, or arbitrary effects. Do not pretend those are rendered.
+The renderer does NOT currently support beat detection, music analysis, optical-flow frame interpolation, captions, complex transitions, or arbitrary effects. Do not pretend those are rendered. You may recommend one visually distinctive sampled frame per clip as a highlight candidate, but do not claim to detect motion, action timing, or exact event timestamps.
 
 Return ONLY valid JSON with this exact structure:
 {
@@ -43,6 +43,7 @@ Return ONLY valid JSON with this exact structure:
    {"clipIndex":0,"speed":0.5,"zoom":true,"reason":"brief reason based on visible content"},
    {"clipIndex":1,"speed":1,"zoom":false,"reason":"brief reason"}
  ],
+ "highlightPicks":[{"clipIndex":0,"frameLabel":"middle","score":9,"reason":"brief visible-content reason"}],
  "transitions":"state honestly that the current renderer uses clean cuts between clips",
  "colorGrade":"brief description of the subtle cinematic grade",
  "soundDesign":"soundtrack recommendation only; do not claim audio was heard",
@@ -79,6 +80,11 @@ clipOrder must contain every source clip index exactly once. clipEffects must co
     for (const clip of clips) if (!editPlan.clipOrder.includes(clip.index)) editPlan.clipOrder.push(clip.index);
 
     const rawEffects = Array.isArray(editPlan.clipEffects) ? editPlan.clipEffects : [];
+    editPlan.highlightPicks = Array.isArray(editPlan.highlightPicks) ? editPlan.highlightPicks.slice(0, clips.length).flatMap((pick: any) => {
+      if (!pick || !validIndices.has(pick.clipIndex) || !["opening", "middle", "ending"].includes(pick.frameLabel)) return [];
+      const score = Number(pick.score);
+      return [{ clipIndex: pick.clipIndex, frameLabel: pick.frameLabel, score: Number.isFinite(score) ? Math.max(1, Math.min(10, Math.round(score))) : 5, reason: typeof pick.reason === "string" ? pick.reason.slice(0, 180) : "Visually distinctive frame." }];
+    }) : [];
     editPlan.clipEffects = clips.map((clip: {index:number}) => {
       const found = rawEffects.find((item: any) => item && item.clipIndex === clip.index);
       const speed = found?.speed === 0.5 || found?.speed === 0.75 ? found.speed : 1;
