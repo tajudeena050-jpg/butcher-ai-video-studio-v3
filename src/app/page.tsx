@@ -580,7 +580,10 @@ export default function Home() {
           : ",fps=" + exportFps;
         const fadeFilters = activeTransition === "fade" ? ",fade=t=in:st=0:d=0.18,fade=t=out:st=" + Math.max(0, sourceDuration / speed - 0.18).toFixed(3) + ":d=0.18" : "";
         const slowMotionBlend = speed < 1 && frameBlendSlowMo ? ",tblend=all_mode=average" : "";
-        const videoFilter = "setpts=" + pts + "*PTS" + slowMotionBlend + "," + baseScale + motionZoom + `,setsar=1,eq=contrast=${gradeContrast}:saturation=${gradeSaturation}:brightness=${gradeBrightness}` + (activeTransition === "crossfade" ? "" : fadeFilters);
+        const flashFilter = effect?.flash ? ",eq=brightness='if(lt(t,0.09),0.55,0)'" : "";
+        const rampRequested = /speed ramp|speedramp|ramp up/.test(instruction);
+        const ptsFilter = rampRequested && speed === 1 ? "setpts='if(lt(T,0.8),PTS,PTS*0.5+0.4/TB)'" : "setpts=" + pts + "*PTS";
+        const videoFilter = ptsFilter + slowMotionBlend + "," + baseScale + motionZoom + `,setsar=1,eq=contrast=${gradeContrast}:saturation=${gradeSaturation}:brightness=${gradeBrightness}` + flashFilter + (activeTransition === "crossfade" ? "" : fadeFilters);
         setStatus("Applying " + (speed < 1 ? Math.round(speed * 100) + "% speed slow motion" : "normal speed") + " to clip " + (position + 1) + " of " + uniqueOrder.length + "…");
         const reverseRequested = /\\breverse\\b/.test(prompt.toLowerCase());
         const args = ["-ss", trimStart.toFixed(3), "-i", input, "-t", sourceDuration.toFixed(3)];
@@ -620,7 +623,7 @@ export default function Home() {
           previous = output;
           timelineEnd += durations[index] - transitionSeconds;
         }
-        await ffmpeg.exec([...inputs, "-filter_complex", filters.join(";"), "-map", "[vout]", "-r", String(exportFps), "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "story-studio-final.mp4"]);
+        await ffmpeg.exec([...inputs, "-filter_complex", filters.join(";"), "-map", "[vout]", "-r", String(exportFps), "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "story-studio-final.mp4"]);
       } else {
         await ffmpeg.writeFile("edit_list.txt", new TextEncoder().encode(list.join("\n")));
         await ffmpeg.exec(["-f", "concat", "-safe", "0", "-i", "edit_list.txt", "-c", "copy", "-movflags", "+faststart", "story-studio-final.mp4"]);
@@ -629,23 +632,25 @@ export default function Home() {
       if (music || ambience) {
         setStatus("Mixing soundtrack and ambience audio lanes…");
         const inputs = ["-i", "story-studio-final.mp4"];
-        const filters = ["[0:a]volume=0.85[original]"];
+        const audioLabels: string[] = [];
+        const filters: string[] = [];
         let nextInput = 1;
-        const labels = ["[original]"];
         if (music) {
           await ffmpeg.writeFile("story-studio-music.bin", await fetchFile(music));
           inputs.push("-itsoffset", String(musicOffset), "-stream_loop", "-1", "-i", "story-studio-music.bin");
-          filters.push("[1:a]volume=" + String(musicVolume) + "[music]");
-          labels.push("[music]"); nextInput++;
+          filters.push("[" + nextInput + ":a]volume=" + String(musicVolume) + "[music]");
+          audioLabels.push("[music]");
+          nextInput++;
         }
         if (ambience) {
           await ffmpeg.writeFile("story-studio-ambience.bin", await fetchFile(ambience));
           inputs.push("-itsoffset", String(ambienceOffset), "-stream_loop", "-1", "-i", "story-studio-ambience.bin");
           filters.push("[" + nextInput + ":a]volume=" + String(ambienceVolume) + "[ambience]");
-          labels.push("[ambience]"); nextInput++;
+          audioLabels.push("[ambience]");
         }
-        filters.push(labels.join("") + "amix=inputs=" + nextInput + ":duration=first:dropout_transition=2[aout]");
-        await ffmpeg.exec([...inputs, "-filter_complex", filters.join(";"), "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", "story-studio-with-audio-lanes.mp4"]);
+        const audioOutput = audioLabels.length === 1 ? audioLabels[0] : "[mixed]";
+        if (audioLabels.length > 1) filters.push(audioLabels.join("") + "amix=inputs=" + audioLabels.length + ":duration=longest:dropout_transition=2[mixed]");
+        await ffmpeg.exec([...inputs, "-filter_complex", filters.join(";"), "-map", "0:v:0", "-map", audioOutput, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", "story-studio-with-audio-lanes.mp4"]);
         currentOutput = "story-studio-with-audio-lanes.mp4";
       }
       const promptForbidsText = /no text|no captions|without text|clean video/.test(prompt.toLowerCase());
@@ -720,7 +725,7 @@ export default function Home() {
         }
         const finalLabel = previous;
         const graph = overlayFilters.join(";");
-        await ffmpeg.exec(["-i", currentOutput, ...overlayInputs, "-filter_complex", graph, "-map", finalLabel, "-map", "0:a?", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-c:a", "copy", "-movflags", "+faststart", "story-studio-texted.mp4"]);
+        await ffmpeg.exec(["-i", currentOutput, ...overlayInputs, "-filter_complex", graph, "-map", finalLabel, "-map", "0:a?", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-c:a", "copy", "-movflags", "+faststart", "story-studio-texted.mp4"]);
         currentOutput = "story-studio-texted.mp4";
       }
       const result = await ffmpeg.readFile(currentOutput);
