@@ -1,156 +1,179 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import {
-  Film, Upload, WandSparkles, Scissors, Play, Sparkles, Video,
-  LoaderCircle, AlertCircle, CheckCircle2, Trash2, Clapperboard,
-  AudioLines, Palette, Smartphone, Monitor
-} from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { FFmpeg } from "@ffmpeg/ffmpeg";
+import { fetchFile, toBlobURL } from "@ffmpeg/util";
+import { Film, Upload, WandSparkles, Scissors, Play, Sparkles, Video, LoaderCircle, AlertCircle, Trash2, Clapperboard, Download, RefreshCw } from "lucide-react";
+
+type FrameSample = { clipIndex: number; label: string; data: string };
+type EditPlan = { title?: string; storyArc?: string; clipOrder?: number[]; notes?: string[]; transitions?: string; colorGrade?: string; soundDesign?: string; exportSettings?: string };
+
+function waitFor(target: HTMLVideoElement, event: string) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error("A video could not be read on this device. Try a smaller MP4 or MOV clip.")), 12000);
+    target.addEventListener(event, () => { window.clearTimeout(timer); resolve(); }, { once: true });
+    target.addEventListener("error", () => { window.clearTimeout(timer); reject(new Error("One of the selected videos could not be decoded by this browser.")); }, { once: true });
+  });
+}
+
+async function sampleVideo(file: File, clipIndex: number): Promise<FrameSample[]> {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.preload = "auto";
+  video.muted = true;
+  video.playsInline = true;
+  video.src = url;
+  try {
+    await waitFor(video, "loadedmetadata");
+    if (!Number.isFinite(video.duration) || video.duration <= 0) throw new Error("A selected clip has no readable duration.");
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 640 / (video.videoWidth || 640));
+    canvas.width = Math.max(2, Math.round((video.videoWidth || 640) * scale));
+    canvas.height = Math.max(2, Math.round((video.videoHeight || 360) * scale));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("This browser cannot sample video frames.");
+    const samples: FrameSample[] = [];
+    for (const [label, fraction] of [["opening", 0.12], ["middle", 0.5], ["ending", 0.88]] as const) {
+      video.currentTime = Math.min(Math.max(0, video.duration * fraction), Math.max(0, video.duration - 0.08));
+      await waitFor(video, "seeked");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      samples.push({ clipIndex, label, data: canvas.toDataURL("image/jpeg", 0.62).split(",")[1] });
+    }
+    return samples;
+  } finally {
+    URL.revokeObjectURL(url);
+    video.removeAttribute("src");
+    video.load();
+  }
+}
 
 export default function Home() {
   const [prompt, setPrompt] = useState("");
   const [clips, setClips] = useState<File[]>([]);
   const [reference, setReference] = useState<File | null>(null);
-  const [plan, setPlan] = useState("");
+  const [plan, setPlan] = useState<EditPlan | null>(null);
+  const [planText, setPlanText] = useState("");
   const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
-
-  const totalSize = useMemo(
-    () => clips.reduce((sum, file) => sum + file.size, 0),
-    [clips]
-  );
+  const [rendering, setRendering] = useState(false);
+  const [ffmpegReady, setFfmpegReady] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [downloadUrl, setDownloadUrl] = useState("");
+  const ffmpegRef = useRef<FFmpeg | null>(null);
+  const totalSize = useMemo(() => clips.reduce((sum, file) => sum + file.size, 0), [clips]);
 
   function addClips(files: FileList | null) {
     if (!files) return;
-    const incoming = Array.from(files).filter((file) => file.type.startsWith("video/"));
-    setClips((current) => {
-      const combined = [...current];
-      for (const file of incoming) {
-        if (!combined.some((item) => item.name === file.name && item.size === file.size)) {
-          combined.push(file);
-        }
-      }
-      return combined;
+    const incoming = Array.from(files).filter(file => file.type.startsWith("video/"));
+    setClips(current => {
+      const next = [...current];
+      for (const file of incoming) if (!next.some(item => item.name === file.name && item.size === file.size)) next.push(file);
+      return next.slice(0, 6);
     });
-    setPlan("");
-    setError("");
+    setPlan(null); setPlanText(""); setPreviewUrl(""); setDownloadUrl(""); setError("");
   }
 
   async function generateEditingPlan() {
     if (!clips.length || !prompt.trim() || loading) return;
-    setLoading(true);
-    setError("");
-    setPlan("");
+    if (clips.length > 6) { setError("Please select no more than 6 clips for this mobile-friendly first version."); return; }
+    setLoading(true); setError(""); setStatus("Reading real frames from your clips…"); setPlan(null); setPlanText("");
     try {
-      const clipDetails = clips.map((file, index) =>
-        `${index + 1}. ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)`
-      ).join("\n");
+      const clipFrames = await Promise.all(clips.map((file, index) => sampleVideo(file, index)));
+      let referenceFrames: FrameSample[] = [];
+      if (reference) referenceFrames = (await sampleVideo(reference, -1)).map(frame => ({ ...frame, label: "reference-" + frame.label }));
+      setStatus("Sending sampled frames to Gemini for visual analysis…");
       const response = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
+        method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          prompt: `PROJECT: Narrative-style multi-clip video edit.
-SOURCE CLIPS (metadata only; footage is not uploaded to Gemini):
-${clipDetails}
-REFERENCE VIDEO: ${reference ? reference.name + " (metadata only; reference footage is not analysed)" : "None supplied"}
-CREATIVE DIRECTION: ${prompt.trim()}
-Create a practical, ordered editing blueprint for a narrative edit. Specify story arc, clip order, pacing, cut points to identify, sound design, music beats, transitions, captions, colour grade, effects, and export settings. Do not claim you viewed the footage or reference video. Clearly identify decisions that require a human editor to verify against the actual footage.`,
-        }),
+          prompt,
+          clips: clips.map((file, index) => ({ index, name: file.name, size: file.size })),
+          frames: [...clipFrames.flat(), ...referenceFrames]
+        })
       });
       const data = await response.json();
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || "AI generation failed. Please try again.");
-      }
-      setPlan(data.plan || "The AI returned an empty editing plan.");
+      if (!response.ok || !data.success) throw new Error(data.error || "Gemini analysis failed.");
+      setPlan(data.editPlan || { clipOrder: clips.map((_, index) => index) });
+      setPlanText(data.plan || "Gemini analysed the supplied frames.");
+      setStatus("Gemini has analysed sampled frames from your actual clips.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
-    } finally {
-      setLoading(false);
-    }
+      setError(err instanceof Error ? err.message : "Could not analyse these videos.");
+      setStatus("");
+    } finally { setLoading(false); }
+  }
+
+  async function loadRenderer() {
+    if (ffmpegReady) return;
+    setRendering(true); setError(""); setStatus("Loading the video engine (about 31 MB)…");
+    try {
+      const ffmpeg = new FFmpeg();
+      ffmpeg.on("progress", ({ progress: value }) => setProgress(Math.max(0, Math.min(99, Math.round(value * 100)))));
+      const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/umd";
+      await ffmpeg.load({
+        coreURL: await toBlobURL(base + "/ffmpeg-core.js", "text/javascript"),
+        wasmURL: await toBlobURL(base + "/ffmpeg-core.wasm", "application/wasm")
+      });
+      ffmpegRef.current = ffmpeg; setFfmpegReady(true); setStatus("Video engine loaded. Ready to render.");
+    } catch (err) {
+      setError("The video engine could not load. Check your connection and try again. " + (err instanceof Error ? err.message : ""));
+      setStatus("");
+    } finally { setRendering(false); }
+  }
+
+  async function renderVideo() {
+    if (!clips.length || !plan || rendering) return;
+    if (totalSize > 120 * 1024 * 1024) { setError("For this phone-friendly version, keep the combined source clips under 120 MB."); return; }
+    setRendering(true); setError(""); setProgress(0); setStatus("Preparing your edit…");
+    try {
+      if (!ffmpegRef.current) await loadRenderer();
+      const ffmpeg = ffmpegRef.current;
+      if (!ffmpeg) throw new Error("Video engine is not ready. Tap Load video engine and try again.");
+      const order = Array.isArray(plan.clipOrder) ? plan.clipOrder.filter((n): n is number => Number.isInteger(n) && n >= 0 && n < clips.length) : clips.map((_, i) => i);
+      const uniqueOrder = [...new Set(order)];
+      for (let i = 0; i < clips.length; i++) await ffmpeg.writeFile("source_" + i + ".bin", await fetchFile(clips[i]));
+      const list: string[] = [];
+      for (let position = 0; position < uniqueOrder.length; position++) {
+        const sourceIndex = uniqueOrder[position];
+        const input = "source_" + sourceIndex + ".bin";
+        const output = "part_" + position + ".mp4";
+        setStatus("Preparing clip " + (position + 1) + " of " + uniqueOrder.length + "…");
+        await ffmpeg.exec(["-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", output]);
+        list.push("file '" + output + "'");
+      }
+      await ffmpeg.writeFile("edit_list.txt", new TextEncoder().encode(list.join("\n")));
+      setStatus("Joining the AI-selected clip order into your MP4…");
+      await ffmpeg.exec(["-f", "concat", "-safe", "0", "-i", "edit_list.txt", "-c", "copy", "-movflags", "+faststart", "butcher-final.mp4"]);
+      const result = await ffmpeg.readFile("butcher-final.mp4");
+      const blob = new Blob([new Uint8Array(result as Uint8Array)], { type: "video/mp4" });
+      const url = URL.createObjectURL(blob);
+      setPreviewUrl(url); setDownloadUrl(url); setProgress(100); setStatus("MP4 render complete. Preview or save your edit.");
+    } catch (err) {
+      setError("Rendering failed on this browser. Try fewer or smaller clips. " + (err instanceof Error ? err.message : ""));
+      setStatus("");
+    } finally { setRendering(false); }
   }
 
   return (
     <main className="min-h-screen bg-[#08090b] text-white">
-      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#08090b]/95 backdrop-blur">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
-          <div>
-            <h1 className="text-lg font-black tracking-[0.16em] sm:text-xl">BUTCHER <span className="text-red-500">AI</span></h1>
-            <p className="text-[10px] tracking-[0.28em] text-zinc-500">VIDEO STUDIO</p>
-          </div>
-          <span className="rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[10px] font-bold tracking-wider text-red-300">NARRATIVE WORKSPACE</span>
-        </div>
-      </header>
-
+      <header className="sticky top-0 z-20 border-b border-white/10 bg-[#08090b]/95 backdrop-blur"><div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6"><div><h1 className="text-lg font-black tracking-[0.16em] sm:text-xl">BUTCHER <span className="text-red-500">AI</span></h1><p className="text-[10px] tracking-[0.28em] text-zinc-500">VIDEO STUDIO</p></div><span className="rounded-full border border-red-500/30 bg-red-500/10 px-3 py-1 text-[10px] font-bold tracking-wider text-red-300">NARRATIVE WORKSPACE</span></div></header>
       <section className="mx-auto max-w-7xl px-4 py-8 sm:px-6 sm:py-12">
-        <div className="mb-8 max-w-3xl">
-          <p className="mb-3 flex items-center gap-2 text-xs font-bold tracking-[0.25em] text-red-400"><Clapperboard size={15}/> STORY-DRIVEN VIDEO EDITING</p>
-          <h2 className="text-3xl font-black leading-tight sm:text-5xl">TURN YOUR CLIPS INTO A <span className="text-red-500">STORY.</span></h2>
-          <p className="mt-4 max-w-2xl text-sm leading-6 text-zinc-400 sm:text-base">Bring your footage, add a reference edit, and describe the story you want to tell. Build a structured narrative editing blueprint.</p>
-        </div>
-
+        <div className="mb-8 max-w-3xl"><p className="mb-3 flex items-center gap-2 text-xs font-bold tracking-[0.25em] text-red-400"><Clapperboard size={15}/> STORY-DRIVEN VIDEO EDITING</p><h2 className="text-3xl font-black leading-tight sm:text-5xl">TURN YOUR CLIPS INTO A <span className="text-red-500">STORY.</span></h2><p className="mt-4 max-w-2xl text-sm leading-6 text-zinc-400 sm:text-base">Gemini studies sampled frames from your footage and reference edit, then suggests a story order. Render a joined MP4 in your browser.</p></div>
         <div className="grid gap-5 lg:grid-cols-[1.05fr_0.95fr]">
           <section className="rounded-2xl border border-white/10 bg-[#111316] p-4 sm:p-6">
-            <div className="mb-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3"><div className="rounded-xl bg-red-500/10 p-2 text-red-400"><Video size={20}/></div><div><h3 className="font-bold">01 / Your footage</h3><p className="text-xs text-zinc-500">Select multiple source clips</p></div></div>
-              <span className="text-xs text-zinc-500">{clips.length} selected</span>
-            </div>
-            <label className="flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-700 bg-[#090a0c] p-5 text-center transition hover:border-red-500/70">
-              <Upload className="mb-3 text-red-400" size={28}/>
-              <span className="text-sm font-semibold">Choose your video clips</span>
-              <span className="mt-1 text-xs text-zinc-500">Select more than one video · MP4, MOV, WebM</span>
-              <input type="file" multiple accept="video/*" className="hidden" onChange={(event) => { addClips(event.target.files); event.currentTarget.value = ""; }}/>
-            </label>
-            {clips.length > 0 && <div className="mt-4 space-y-2">
-              {clips.map((file, index) => <div key={file.name + file.size + index} className="flex items-center gap-3 rounded-lg border border-white/5 bg-black/30 px-3 py-2">
-                <Film size={16} className="shrink-0 text-red-400"/>
-                <div className="min-w-0 flex-1"><p className="break-all text-xs font-medium">{file.name}</p><p className="text-[10px] text-zinc-500">{(file.size / 1024 / 1024).toFixed(1)} MB</p></div>
-                <button aria-label={`Remove ${file.name}`} onClick={() => setClips((current) => current.filter((_, i) => i !== index))} className="rounded-md p-2 text-zinc-500 hover:bg-white/5 hover:text-red-400"><Trash2 size={15}/></button>
-              </div>)}
-              <p className="text-right text-[11px] text-zinc-500">Total source size: ${(totalSize / 1024 / 1024).toFixed(1)} MB</p>
-            </div>}
-            <div className="my-6 border-t border-white/10"/>
-            <div className="mb-3 flex items-center gap-3"><div className="rounded-xl bg-white/5 p-2 text-zinc-300"><Play size={18}/></div><div><h3 className="text-sm font-bold">02 / Reference edit <span className="font-normal text-zinc-500">(optional)</span></h3><p className="text-xs text-zinc-500">Add a video whose style you want to take inspiration from</p></div></div>
-            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-zinc-700 bg-[#090a0c] p-4 hover:border-red-500/70">
-              <Upload className="shrink-0 text-zinc-400" size={20}/>
-              <span className="min-w-0 flex-1 text-xs text-zinc-300">{reference ? reference.name : "Choose reference video"}</span>
-              {reference && <button type="button" onClick={(event) => { event.preventDefault(); setReference(null); }} className="text-xs text-red-400">Remove</button>}
-              <input type="file" accept="video/*" className="hidden" onChange={(event) => setReference(event.target.files?.[0] || null)}/>
-            </label>
-            <p className="mt-2 text-[11px] leading-5 text-zinc-500">Reference upload is currently recorded by filename only; the AI does not yet inspect the reference footage.</p>
+            <div className="mb-4 flex items-center justify-between gap-3"><div className="flex items-center gap-3"><div className="rounded-xl bg-red-500/10 p-2 text-red-400"><Video size={20}/></div><div><h3 className="font-bold">01 / Your footage</h3><p className="text-xs text-zinc-500">Up to 6 source clips</p></div></div><span className="text-xs text-zinc-500">{clips.length} selected</span></div>
+            <label className="flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-zinc-700 bg-[#090a0c] p-5 text-center hover:border-red-500/70"><Upload className="mb-3 text-red-400" size={28}/><span className="text-sm font-semibold">Choose your video clips</span><span className="mt-1 text-xs text-zinc-500">Select multiple videos · MP4, MOV, WebM</span><input type="file" multiple accept="video/*" className="hidden" onChange={event => { addClips(event.target.files); event.currentTarget.value = ""; }}/></label>
+            {clips.length > 0 && <div className="mt-4 space-y-2">{clips.map((file, index) => <div key={file.name + file.size + index} className="flex items-center gap-3 rounded-lg border border-white/5 bg-black/30 px-3 py-2"><Film size={16} className="shrink-0 text-red-400"/><div className="min-w-0 flex-1"><p className="break-all text-xs font-medium">{file.name}</p><p className="text-[10px] text-zinc-500">{(file.size / 1024 / 1024).toFixed(1)} MB</p></div><button aria-label={"Remove " + file.name} onClick={() => setClips(current => current.filter((_, i) => i !== index))} className="rounded-md p-2 text-zinc-500 hover:text-red-400"><Trash2 size={15}/></button></div>)}<p className="text-right text-[11px] text-zinc-500">Combined size: {(totalSize / 1024 / 1024).toFixed(1)} MB</p></div>}
+            <div className="my-6 border-t border-white/10"/><h3 className="mb-2 text-sm font-bold">02 / Reference edit <span className="font-normal text-zinc-500">(optional)</span></h3><label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-zinc-700 bg-[#090a0c] p-4 hover:border-red-500/70"><Upload size={20} className="text-zinc-400"/><span className="min-w-0 flex-1 text-xs text-zinc-300">{reference ? reference.name : "Choose a reference video"}</span>{reference && <button type="button" onClick={event => { event.preventDefault(); setReference(null); }} className="text-xs text-red-400">Remove</button>}<input type="file" accept="video/*" className="hidden" onChange={event => setReference(event.target.files?.[0] || null)}/></label><p className="mt-2 text-[11px] text-zinc-500">Gemini receives three sampled frames from the reference, not the complete reference video.</p>
           </section>
-
-          <section className="rounded-2xl border border-white/10 bg-[#111316] p-4 sm:p-6">
-            <div className="mb-4 flex items-center gap-3"><div className="rounded-xl bg-red-500/10 p-2 text-red-400"><WandSparkles size={20}/></div><div><h3 className="font-bold">03 / Creative direction</h3><p className="text-xs text-zinc-500">Describe the narrative you want</p></div></div>
-            <textarea value={prompt} onChange={(event) => setPrompt(event.target.value)} placeholder="Example: Create a cinematic Gojo narrative edit. Start with a quiet build-up, introduce tension, use dialogue moments to tell the story, then build into the strongest action. Use smooth slow motion, beat-matched cuts, atmospheric sound design, clean transitions and controlled impact effects. Keep it emotional and cinematic, not a random montage." className="min-h-56 w-full resize-y rounded-xl border border-zinc-800 bg-[#090a0c] p-4 text-sm leading-6 outline-none placeholder:text-zinc-600 focus:border-red-500/70"/>
-            <p className="mt-3 text-xs text-zinc-500">Describe the opening, story progression, climax, pacing, music and mood.</p>
-            <div className="mt-6 grid grid-cols-2 gap-3">
-              <div className="rounded-xl border border-white/5 bg-black/25 p-3"><AudioLines size={18} className="mb-2 text-red-400"/><p className="text-xs font-semibold">Sound design</p><p className="mt-1 text-[10px] text-zinc-500">Music, dialogue and impacts</p></div>
-              <div className="rounded-xl border border-white/5 bg-black/25 p-3"><Palette size={18} className="mb-2 text-red-400"/><p className="text-xs font-semibold">Visual treatment</p><p className="mt-1 text-[10px] text-zinc-500">Colour, motion and transitions</p></div>
-            </div>
-          </section>
+          <section className="rounded-2xl border border-white/10 bg-[#111316] p-4 sm:p-6"><div className="mb-4 flex items-center gap-3"><div className="rounded-xl bg-red-500/10 p-2 text-red-400"><WandSparkles size={20}/></div><div><h3 className="font-bold">03 / Creative direction</h3><p className="text-xs text-zinc-500">Describe the narrative edit</p></div></div><textarea value={prompt} onChange={event => setPrompt(event.target.value)} placeholder="Example: Make a cinematic Gojo story edit. Begin with a quiet emotional build-up, introduce tension, then move into the strongest action moments. Use deliberate pacing, smooth slow motion ideas, beat-matched cuts, atmospheric sound design and a clean cinematic colour grade." className="min-h-56 w-full resize-y rounded-xl border border-zinc-800 bg-[#090a0c] p-4 text-sm leading-6 outline-none placeholder:text-zinc-600 focus:border-red-500/70"/><p className="mt-3 text-xs text-zinc-500">Gemini analyses the sampled frames and proposes the clip order and story structure.</p><button disabled={!clips.length || !prompt.trim() || loading} onClick={generateEditingPlan} className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl bg-red-600 px-4 py-4 text-sm font-black tracking-wide hover:bg-red-500 disabled:opacity-40">{loading ? <LoaderCircle size={19} className="animate-spin"/> : <Sparkles size={19}/>} {loading ? "ANALYSING FOOTAGE…" : "ANALYSE CLIPS WITH GEMINI"} </button></section>
         </div>
-
-        <section className="mt-5 rounded-2xl border border-white/10 bg-[#111316] p-4 sm:p-6">
-          <div className="mb-4 flex items-center gap-3"><Scissors className="text-red-400"/><div><h3 className="font-bold">04 / AI narrative blueprint</h3><p className="text-xs text-zinc-500">Your story structure and editing instructions</p></div></div>
-          <div className="min-h-44 rounded-xl border border-zinc-800 bg-[#090a0c] p-4 sm:p-5">
-            {loading ? <div className="flex min-h-36 flex-col items-center justify-center text-center"><LoaderCircle size={30} className="mb-3 animate-spin text-red-400"/><p className="font-semibold">Building your narrative plan…</p><p className="mt-2 text-xs text-zinc-500">Gemini is structuring the requested edit.</p></div> : plan ? <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-7 text-zinc-200">{plan}</pre> : <div className="flex min-h-36 flex-col items-center justify-center text-center"><Film size={32} className="mb-3 text-zinc-600"/><p className="text-sm font-semibold">Your editing blueprint appears here</p><p className="mt-2 text-xs text-zinc-500">Add clips and describe your story to begin.</p></div>}
-          </div>
-          {error && <div role="alert" className="mt-4 flex gap-2 rounded-xl border border-red-800/60 bg-red-950/20 p-3 text-sm text-red-300"><AlertCircle size={18} className="shrink-0"/>{error}</div>}
-          <button disabled={!clips.length || !prompt.trim() || loading} onClick={generateEditingPlan} className="mt-5 flex w-full items-center justify-center gap-3 rounded-xl bg-red-600 px-4 py-4 text-sm font-black tracking-wide transition hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-40">
-            {loading ? <LoaderCircle size={19} className="animate-spin"/> : <Sparkles size={19}/>}
-            {loading ? "GENERATING BLUEPRINT…" : "GENERATE NARRATIVE BLUEPRINT"}
-            {!loading && <Play size={17}/>}
-          </button>
+        <section className="mt-5 rounded-2xl border border-white/10 bg-[#111316] p-4 sm:p-6"><div className="mb-4 flex items-center gap-3"><Scissors className="text-red-400"/><div><h3 className="font-bold">04 / AI narrative blueprint</h3><p className="text-xs text-zinc-500">Visual analysis and suggested story order</p></div></div><div className="min-h-32 rounded-xl border border-zinc-800 bg-[#090a0c] p-4">{loading ? <div className="flex min-h-24 flex-col items-center justify-center text-center"><LoaderCircle size={28} className="mb-3 animate-spin text-red-400"/><p className="text-sm">{status}</p></div> : plan ? <div className="space-y-3 text-sm text-zinc-200"><p className="font-bold text-white">{plan.title || "Your narrative edit plan"}</p>{plan.storyArc && <p className="leading-6 text-zinc-300">{plan.storyArc}</p>}<p className="text-xs font-semibold uppercase tracking-wider text-red-300">Suggested clip order</p><p>{(plan.clipOrder || clips.map((_, i) => i)).map(i => clips[i]?.name || ("Clip " + (i + 1))).join(" → ")}</p>{plan.transitions && <p><b>Transitions:</b> {plan.transitions}</p>}{plan.colorGrade && <p><b>Colour:</b> {plan.colorGrade}</p>}{plan.soundDesign && <p><b>Sound:</b> {plan.soundDesign}</p>}{plan.notes?.map((note, i) => <p key={i}>• {note}</p>)}<details className="pt-2 text-xs text-zinc-500"><summary className="cursor-pointer">Full Gemini analysis</summary><pre className="mt-2 whitespace-pre-wrap font-sans leading-6">{planText}</pre></details></div> : <div className="flex min-h-24 flex-col items-center justify-center text-center"><Film size={30} className="mb-2 text-zinc-600"/><p className="text-sm text-zinc-400">Select clips and run Gemini analysis to build the edit plan.</p></div>}</div>
+          {plan && <div className="mt-5 rounded-xl border border-white/10 bg-black/20 p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><h3 className="font-bold">05 / Render your MP4</h3><p className="text-xs text-zinc-500">Browser-based rendering · combined clips under 120 MB</p></div><button disabled={rendering} onClick={ffmpegReady ? renderVideo : loadRenderer} className="flex items-center justify-center gap-2 rounded-lg border border-red-500/40 px-4 py-3 text-xs font-bold text-red-300 hover:bg-red-500/10 disabled:opacity-40">{rendering ? <LoaderCircle size={16} className="animate-spin"/> : <RefreshCw size={16}/>} {ffmpegReady ? "RENDER MP4" : "LOAD VIDEO ENGINE"}</button></div>{rendering && <div className="mt-4 h-2 overflow-hidden rounded-full bg-zinc-800"><div className="h-full bg-red-500 transition-all" style={{width: progress + "%"}}/></div>}{previewUrl && <div className="mt-4 space-y-3"><video src={previewUrl} controls playsInline className="w-full rounded-xl bg-black"/><a href={downloadUrl} download="butcher-ai-edit.mp4" className="flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-3 text-sm font-bold hover:bg-red-500"><Download size={17}/> SAVE FINAL MP4</a></div>}</div>}
+          {status && <p className="mt-3 text-xs text-zinc-400">{status}</p>}{error && <div role="alert" className="mt-4 flex gap-2 rounded-xl border border-red-800/60 bg-red-950/20 p-3 text-sm text-red-300"><AlertCircle size={18} className="shrink-0"/>{error}</div>}
         </section>
-
-        <div className="mt-5 grid gap-3 rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-5 text-zinc-400 sm:grid-cols-2">
-          <p><strong className="text-amber-300">Current capability:</strong> multiple clip selection and Gemini-generated narrative editing plans. At this stage, only clip names and sizes are sent to Gemini—not the actual video footage.</p>
-          <p><strong className="text-amber-300">Not connected yet:</strong> reference-video analysis, automatic timeline editing, rendered preview and MP4 export. Those require the video-processing pipeline to be built.</p>
-        </div>
-
-        <footer className="mt-12 flex flex-col items-center justify-between gap-3 border-t border-white/10 pt-6 text-[11px] text-zinc-600 sm:flex-row">
-          <span>BUTCHER AI VIDEO STUDIO · V3</span><span className="flex items-center gap-2"><Smartphone size={14}/> iOS <span className="text-zinc-700">/</span><Monitor size={14}/> Android & desktop</span><span>Acougueiro 🥷🇧🇷</span>
-        </footer>
+        <div className="mt-5 rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4 text-xs leading-5 text-zinc-400"><b className="text-amber-300">First release limits:</b> Gemini analyses three still frames per clip and three from the reference; it does not yet analyse full motion or soundtrack. The renderer follows Gemini's clip order and joins clips with straight cuts; it does not yet apply slow motion, beat sync, transitions or advanced colour effects. Processing happens in the browser and may be slow or run out of memory on older phones. Keep clips short and small for the first test.</div>
+        <footer className="mt-12 flex flex-col items-center justify-between gap-3 border-t border-white/10 pt-6 text-[11px] text-zinc-600 sm:flex-row"><span>BUTCHER AI VIDEO STUDIO · V3</span><span>iPhone · Android · Desktop</span><span>Acougueiro 🥷🇧🇷</span></footer>
       </section>
     </main>
   );
