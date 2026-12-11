@@ -637,7 +637,7 @@ export default function Home() {
         }
         for (let cueIndex = 0; cueIndex < captionCues.length; cueIndex++) {
           const cue = captionCues[cueIndex];
-          const words = cue.text.trim().split(/\\s+/).filter(Boolean);
+          const words = cue.text.trim().split(/\s+/).filter(Boolean);
           const useKaraoke = karaokeCaptions && words.length > 1 && words.length <= 12;
           const overlayCount = useKaraoke ? words.length : 1;
           for (let wordIndex = 0; wordIndex < overlayCount; wordIndex++) {
