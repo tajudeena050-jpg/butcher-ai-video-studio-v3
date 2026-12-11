@@ -3,8 +3,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "STORY STUDIO",
-  description: "Your AI-powered professional video editing studio."
+  title: "Narrative",
+  description: "A mobile-first AI video editing workspace."
 };
 
 export default function RootLayout({
