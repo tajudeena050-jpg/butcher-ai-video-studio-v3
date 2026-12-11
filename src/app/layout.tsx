@@ -3,7 +3,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "BUTCHER AI VIDEO STUDIO",
+  title: "STORY STUDIO",
   description: "Your AI-powered professional video editing studio."
 };
 
