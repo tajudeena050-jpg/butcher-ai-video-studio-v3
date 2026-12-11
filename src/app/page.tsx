@@ -6,7 +6,7 @@ import { fetchFile, toBlobURL } from "@ffmpeg/util";
 import { Film, Upload, Scissors, Play, Sparkles, Video, LoaderCircle, AlertCircle, Trash2, Clapperboard, Download, RefreshCw } from "lucide-react";
 
 type FrameSample = { clipIndex: number; label: string; data: string };
-type ClipEffect = { clipIndex: number; speed?: number; zoom?: boolean; shake?: boolean; reason?: string };
+type ClipEffect = { clipIndex: number; speed?: number; zoom?: boolean; shake?: boolean; flash?: boolean; reason?: string };
 type EditPlan = { title?: string; storyArc?: string; clipOrder?: number[]; clipEffects?: ClipEffect[]; highlightPicks?: Array<{ clipIndex: number; frameLabel: string; score: number; reason: string }>; notes?: string[]; transitions?: string; colorGrade?: string; soundDesign?: string; exportSettings?: string };
 type TrimRange = { start: number; end: number };
 type CaptionCue = { id: number; text: string; start: number; end: number };
