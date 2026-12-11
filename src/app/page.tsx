@@ -235,21 +235,32 @@ export default function Home() {
     if (clips.length > 6) { setError("Please select no more than 6 clips for this mobile-friendly first version."); return; }
     setLoading(true); setError(""); setStatus("Reading real frames from your clips…"); setPlan(null); setPlanText("");
     try {
-      const clipFrames = await Promise.all(clips.map((file, index) => sampleVideo(file, index)));
       let referenceFrames: FrameSample[] = [];
-      if (reference) referenceFrames = (await sampleVideo(reference, -1)).map(frame => ({ ...frame, label: "reference-" + frame.label }));
+      if (reference) {
+        setStatus("Analysing your Inspo reference first…");
+        referenceFrames = (await sampleVideo(reference, -1)).map(frame => ({ ...frame, label: "reference-" + frame.label }));
+      }
+      const clipFrames = await Promise.all(clips.map((file, index) => sampleVideo(file, index)));
       setStatus("Sending sampled frames to Gemini for visual analysis…");
       const response = await fetch("/api/generate", {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt,
           clips: clips.map((file, index) => ({ index, name: file.name, size: file.size })),
-          frames: [...clipFrames.flat(), ...referenceFrames]
+          frames: [...referenceFrames, ...clipFrames.flat()]
         })
       });
       const data = await response.json();
       if (!response.ok || !data.success) throw new Error(data.error || "Gemini analysis failed.");
       const editPlan: EditPlan = data.editPlan || { clipOrder: clips.map((_, index) => index) };
+      const instruction = prompt.toLowerCase();
+      const asksSlow = /slow[ -]?mo|slow motion/.test(instruction);
+      const asksFast = /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction);
+      if (asksSlow) editPlan.clipEffects = clips.map((_, clipIndex) => ({ ...(editPlan.clipEffects?.find(effect => effect.clipIndex === clipIndex) || { clipIndex }), clipIndex, speed: 0.5 }));
+      else if (asksFast) editPlan.clipEffects = clips.map((_, clipIndex) => ({ ...(editPlan.clipEffects?.find(effect => effect.clipIndex === clipIndex) || { clipIndex }), clipIndex, speed: 1.5 }));
+      if (/no text|no captions|without text|clean video/.test(instruction)) {
+        setTitleText(""); setCaptionText(""); setCaptionCues([]);
+      }
       setPlan(editPlan);
       setPlanText(data.plan || "Gemini analysed the supplied frames.");
       setStatus("Gemini built your edit plan. Starting the automatic video render…");
@@ -518,7 +529,7 @@ export default function Home() {
         const aiEffect = activePlan.clipEffects?.find(item => item.clipIndex === sourceIndex);
         const manual = manualEffects[sourceIndex];
         const effect = { ...aiEffect, ...manual };
-        const speed = effect?.speed === 0.5 || effect?.speed === 0.65 || effect?.speed === 0.75 ? effect.speed : 1;
+        const speed = [0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(effect?.speed)) ? Number(effect?.speed) : 1;
         const trim = trimRanges[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
         const trimStart = Math.max(0, Math.min(trim.start, Math.max(0, (clipDurations[sourceIndex] || trim.end) - 0.1)));
         const trimEnd = Math.max(trimStart + 0.1, Math.min(trim.end, clipDurations[sourceIndex] || trim.end));
@@ -537,11 +548,11 @@ export default function Home() {
         const args = ["-ss", trimStart.toFixed(3), "-i", input, "-t", sourceDuration.toFixed(3), "-map", "0:v:0", "-map", "0:a:0?", "-vf", videoFilter];
         if (speed < 1 || voiceEnhance) {
           const audioFilters: string[] = [];
-          if (speed < 1) audioFilters.push("atempo=" + speed);
+          if (speed < 0.5) audioFilters.push("atempo=0.5", "atempo=" + (speed / 0.5)); else if (speed !== 1) audioFilters.push("atempo=" + speed);
           if (voiceEnhance) audioFilters.push("highpass=f=80", "lowpass=f=12000", "afftdn=nf=-25");
           args.push("-af", audioFilters.join(","));
         }
-        args.push("-r", String(exportFps), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", output);
+        args.push("-r", String(exportFps), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", output);
         await ffmpeg.exec(args);
         list.push("file '" + output + "'");
       }
@@ -551,7 +562,7 @@ export default function Home() {
         const durations = uniqueOrder.map(sourceIndex => {
           const trim = trimRanges[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
           const speed = manualEffects[sourceIndex]?.speed ?? activePlan.clipEffects?.find(item => item.clipIndex === sourceIndex)?.speed ?? 1;
-          const safeSpeed = speed === 0.5 || speed === 0.65 || speed === 0.75 ? speed : 1;
+          const safeSpeed = [0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(speed)) ? Number(speed) : 1;
           return Math.max(0.1, (trim.end - trim.start) / safeSpeed);
         });
         const inputs: string[] = [];
