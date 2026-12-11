@@ -389,13 +389,21 @@ export default function Home() {
         await ffmpeg.exec([...inputs, "-filter_complex", filters.join(";"), "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", "butcher-with-audio-lanes.mp4"]);
         currentOutput = "butcher-with-audio-lanes.mp4";
       }
-      if (titleText.trim() || captionText.trim()) {
-        setStatus("Adding your title and caption overlay…");
-        const canvas = document.createElement("canvas");
-        canvas.width = 1280; canvas.height = 720;
-        const ctx = canvas.getContext("2d");
-        if (!ctx) throw new Error("Could not create the text overlay.");
-        const drawLines = (value: string, y: number, font: string, maxWidth: number, lineHeight: number) => {
+      if (titleText.trim() || captionText.trim() || captionCues.length) {
+        setStatus("Rendering title, caption and timed caption overlays…");
+        const makeOverlay = async (name: string, draw: (ctx: CanvasRenderingContext2D) => void) => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 1280; canvas.height = 720;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) throw new Error("Could not create the text overlay.");
+          draw(ctx);
+          const png = await new Promise<Uint8Array>((resolve, reject) => canvas.toBlob(async blob => {
+            if (!blob) { reject(new Error("Could not encode the text overlay.")); return; }
+            resolve(new Uint8Array(await blob.arrayBuffer()));
+          }, "image/png"));
+          await ffmpeg.writeFile(name, png);
+        };
+        const drawLines = (ctx: CanvasRenderingContext2D, value: string, y: number, font: string, maxWidth: number, lineHeight: number) => {
           const words = value.trim().split(/\\s+/).filter(Boolean);
           const lines: string[] = []; let line = "";
           ctx.font = font;
@@ -405,18 +413,37 @@ export default function Home() {
           }
           if (line) lines.push(line);
           lines.slice(0, 3).forEach((item, i) => {
-            ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,0.8)"; ctx.fillStyle = "#ffffff";
+            ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,0.85)"; ctx.fillStyle = "#ffffff";
             ctx.textAlign = "center"; ctx.strokeText(item, 640, y + i * lineHeight, maxWidth); ctx.fillText(item, 640, y + i * lineHeight, maxWidth);
           });
         };
-        if (titleText.trim()) drawLines(titleText, 92, "bold 48px Arial", 1080, 58);
-        if (captionText.trim()) drawLines(captionText, 620, "bold 34px Arial", 1080, 44);
-        const png = await new Promise<Uint8Array>((resolve, reject) => canvas.toBlob(async blob => {
-          if (!blob) { reject(new Error("Could not encode the text overlay.")); return; }
-          resolve(new Uint8Array(await blob.arrayBuffer()));
-        }, "image/png"));
-        await ffmpeg.writeFile("butcher-text.png", png);
-        await ffmpeg.exec(["-i", currentOutput, "-i", "butcher-text.png", "-filter_complex", "[0:v][1:v]overlay=0:0:format=auto[v]", "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-c:a", "copy", "-movflags", "+faststart", "butcher-texted.mp4"]);
+        const overlayInputs: string[] = [];
+        const overlayFilters: string[] = [];
+        let previous = "[0:v]";
+        let inputIndex = 1;
+        if (titleText.trim() || captionText.trim()) {
+          await makeOverlay("butcher-text.png", ctx => {
+            if (titleText.trim()) drawLines(ctx, titleText, 92, "bold 48px Arial", 1080, 58);
+            if (captionText.trim()) drawLines(ctx, captionText, 620, "bold 34px Arial", 1080, 44);
+          });
+          overlayInputs.push("-i", "butcher-text.png");
+          const next = "[v" + inputIndex + "]";
+          overlayFilters.push(previous + "[" + inputIndex + ":v]overlay=0:0:format=auto" + next);
+          previous = next; inputIndex++;
+        }
+        for (let cueIndex = 0; cueIndex < captionCues.length; cueIndex++) {
+          const cue = captionCues[cueIndex];
+          const fileName = "butcher-cue-" + cueIndex + ".png";
+          await makeOverlay(fileName, ctx => drawLines(ctx, cue.text, 625, "bold 38px Arial", 1080, 48));
+          overlayInputs.push("-i", fileName);
+          const next = "[v" + inputIndex + "]";
+          const enable = "between(t," + Math.max(0, cue.start).toFixed(3) + "," + Math.max(cue.start + 0.1, cue.end).toFixed(3) + ")";
+          overlayFilters.push(previous + "[" + inputIndex + ":v]overlay=0:0:format=auto:enable='" + enable + "'" + next);
+          previous = next; inputIndex++;
+        }
+        const finalLabel = previous;
+        const graph = overlayFilters.join(";");
+        await ffmpeg.exec(["-i", currentOutput, ...overlayInputs, "-filter_complex", graph, "-map", finalLabel, "-map", "0:a?", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-c:a", "copy", "-movflags", "+faststart", "butcher-texted.mp4"]);
         currentOutput = "butcher-texted.mp4";
       }
       const result = await ffmpeg.readFile(currentOutput);
