@@ -524,8 +524,8 @@ export default function Home() {
           ? `scale=${outputWidth + 102}:${outputHeight + 58}:force_original_aspect_ratio=increase,crop=${outputWidth}:${outputHeight}:x='(iw-ow)/2+10*sin(t*42)':y='(ih-oh)/2+10*cos(t*37)'`
           : `scale=${outputWidth}:${outputHeight}:force_original_aspect_ratio=increase,crop=${outputWidth}:${outputHeight}`;
         const motionZoom = effect?.zoom
-          ? `,zoompan=z='min(zoom+0.0012,1.07)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${outputWidth}x${outputHeight}:fps=30`
-          : ",fps=30";
+          ? `,zoompan=z='min(zoom+0.0012,1.07)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${outputWidth}x${outputHeight}:fps=${exportFps}`
+          : ",fps=" + exportFps;
         const fadeFilters = transitionStyle === "fade" ? ",fade=t=in:st=0:d=0.18,fade=t=out:st=" + Math.max(0, sourceDuration / speed - 0.18).toFixed(3) + ":d=0.18" : "";
         const slowMotionBlend = speed < 1 && frameBlendSlowMo ? ",tblend=all_mode=average" : "";
         const videoFilter = "setpts=" + pts + "*PTS" + slowMotionBlend + "," + baseScale + motionZoom + `,setsar=1,eq=contrast=${gradeContrast}:saturation=${gradeSaturation}:brightness=${gradeBrightness}` + (transitionStyle === "crossfade" ? "" : fadeFilters);
@@ -562,7 +562,7 @@ export default function Home() {
           previous = output;
           timelineEnd += durations[index] - transitionSeconds;
         }
-        await ffmpeg.exec([...inputs, "-filter_complex", filters.join(";"), "-map", "[vout]", "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "butcher-final.mp4"]);
+        await ffmpeg.exec([...inputs, "-filter_complex", filters.join(";"), "-map", "[vout]", "-r", String(exportFps), "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "butcher-final.mp4"]);
       } else {
         await ffmpeg.writeFile("edit_list.txt", new TextEncoder().encode(list.join("\n")));
         await ffmpeg.exec(["-f", "concat", "-safe", "0", "-i", "edit_list.txt", "-c", "copy", "-movflags", "+faststart", "butcher-final.mp4"]);
