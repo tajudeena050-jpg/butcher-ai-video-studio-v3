@@ -592,7 +592,7 @@ export default function Home() {
         const ptsFilter = rampRequested && speed === 1 ? "setpts='if(lt(T,0.8),PTS,PTS*0.5+0.4/TB)'" : "setpts=" + pts + "*PTS";
         const videoFilter = ptsFilter + slowMotionBlend + "," + baseScale + motionZoom + `,setsar=1,eq=contrast=${gradeContrast}:saturation=${gradeSaturation}:brightness=${gradeBrightness}` + flashFilter + (activeTransition === "crossfade" ? "" : fadeFilters);
         setStatus("Applying " + (speed < 1 ? Math.round(speed * 100) + "% speed slow motion" : "normal speed") + " to clip " + (position + 1) + " of " + uniqueOrder.length + "…");
-        const reverseRequested = /\\breverse\\b/.test(prompt.toLowerCase());
+        const reverseRequested = /\breverse\b/.test(prompt.toLowerCase()) && (activePlan.highlightPicks?.length ? activePlan.highlightPicks[0].clipIndex === sourceIndex : position === uniqueOrder.length - 1);
         const args = ["-ss", trimStart.toFixed(3), "-i", input, "-t", sourceDuration.toFixed(3)];
         if (reverseRequested) {
           args.push("-filter_complex", "[0:v]" + videoFilter + ",split=2[vnormal][vreversein];[vreversein]reverse[vreverse];[vnormal][vreverse]concat=n=2:v=1:a=0[vout]", "-map", "[vout]", "-map", "0:a:0?");
@@ -614,7 +614,9 @@ export default function Home() {
         const transitionSeconds = 0.25;
         const durations = uniqueOrder.map(sourceIndex => {
           const trim = activeTrims[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
-          const speed = manualEffects[sourceIndex]?.speed ?? activePlan.clipEffects?.find(item => item.clipIndex === sourceIndex)?.speed ?? 1;
+          const instruction = prompt.toLowerCase();
+          const promptSpeed = /slow[ -]?mo|slow motion/.test(instruction) ? 0.5 : /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction) ? 1.5 : null;
+          const speed = promptSpeed ?? (manualEffects[sourceIndex]?.speed ?? activePlan.clipEffects?.find(item => item.clipIndex === sourceIndex)?.speed ?? 1);
           const safeSpeed = [0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(speed)) ? Number(speed) : 1;
           return Math.max(0.1, (trim.end - trim.start) / safeSpeed);
         });
