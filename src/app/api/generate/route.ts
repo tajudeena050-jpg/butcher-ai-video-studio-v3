@@ -28,7 +28,7 @@ ${clips.map((clip: {index:number;name:string;size:number}) => `Clip ${clip.index
 The user prompt is the highest-priority creative instruction. Follow it exactly wherever the renderer supports it; never add captions, titles, logos, or text unless explicitly requested. If the prompt explicitly asks for slow motion, recommend 0.5 speed on the relevant clips; if it asks for fast editing, use faster pacing. You receive three still frames per source clip and, if supplied, three still frames from a reference edit. Frames with clipIndex -1 are the reference and are provided first. Inspect reference stills first, then source stills. Use the reference as style guidance, but do not claim to have inspected motion, transitions, beat timing, or audio from still images. These are still images: do not claim to have watched motion, measured original speed, or heard the soundtrack.
 
 Create an actionable edit decision list for the renderer. The renderer supports:
-- per-clip speed: exactly 1, 0.75, 0.65, or 0.5 (use slow motion selectively for visually important moments)
+- per-clip speed: 0.3, 0.4, 0.5, 0.65, 0.75, 1, 1.5, or 2 (use slow motion selectively for visually important moments)
 - per-clip subtle animated centre push-in zoom: true or false
 - per-clip subtle impact shake: true or false, only for visually intense highlight moments
 - clip order, source trimming, selectable cut/fade/crossfade transitions, colour grade, audio mix, and timed caption overlays are applied by the local renderer when configured by the user
@@ -38,7 +38,7 @@ Create an actionable edit decision list for the renderer. The renderer supports:
 - title overlays, caption overlays and timed caption cues
 - colour grading, voice cleanup, and selectable export aspect ratio, resolution and frame rate
 - client-side soundtrack tempo/energy estimation and optional manual trim snapping to detected beat peaks (the audio itself is not sent to Gemini)
-The AI receives sampled still frames, not continuous footage or source audio. Do not claim to have heard dialogue/music, measured motion, found exact action timestamps, or performed optical-flow interpolation. The renderer does not yet implement speed ramps, subject masking, split-screen layouts, or automatic word-boundary removal. You may recommend one visually distinctive sampled frame per clip as a highlight candidate, but do not invent motion or dialogue.
+The AI receives sampled still frames, not continuous footage or source audio. Do not claim to have heard dialogue/music, measured motion, found exact action timestamps, or performed optical-flow interpolation. The renderer does not yet implement speed ramps, subject masking, split-screen layouts, or automatic word-boundary removal. You may recommend one visually distinctive sampled frame per clip as a highlight candidate, but do not invent motion or dialogue. The reference video is sampled at five temporal positions; compare its visible visual motifs against the source clips, but do not infer exact effect timestamps from stills.
 
 Return ONLY valid JSON with this exact structure:
 {
@@ -56,7 +56,7 @@ Return ONLY valid JSON with this exact structure:
  "notes":["short actionable editing note"]
 }
 
-clipOrder must contain every source clip index exactly once. clipEffects must contain exactly one entry per source clip and use only the supported speeds 1, 0.75, 0.65, or 0.5. Use slow motion only when the visible frame content suggests a highlight/action beat; if uncertain, choose 1.0. Set zoom true only for selected hero moments. Set shake true only for a visually intense highlight and otherwise false. Do not invent clips or content. Keep every recommendation achievable by the renderer.`,
+clipOrder must contain every source clip index exactly once. clipEffects must contain exactly one entry per source clip and use only the supported speeds 0.3, 0.4, 0.5, 0.65, 0.75, 1, 1.5, or 2. Use slow motion only when the visible frame content suggests a highlight/action beat; if uncertain, choose 1.0. Set zoom true only for selected hero moments. Set shake true only for a visually intense highlight and otherwise false. Do not invent clips or content. Keep every recommendation achievable by the renderer.`,
     ];
 
     for (const frame of frames) {
@@ -93,7 +93,7 @@ clipOrder must contain every source clip index exactly once. clipEffects must co
     }) : [];
     editPlan.clipEffects = clips.map((clip: {index:number}) => {
       const found = rawEffects.find((item: any) => item && item.clipIndex === clip.index);
-      const speed = found?.speed === 0.5 || found?.speed === 0.65 || found?.speed === 0.75 ? found.speed : 1;
+      const speed = [0.3, 0.4, 0.5, 0.65, 0.75, 1, 1.5, 2].includes(Number(found?.speed)) ? Number(found.speed) : 1;
       return {
         clipIndex: clip.index,
         speed,
