@@ -28,9 +28,10 @@ ${clips.map((clip: {index:number;name:string;size:number}) => `Clip ${clip.index
 You receive three still frames per source clip and, if supplied, three still frames from a reference edit. Frames with clipIndex -1 are the reference. Inspect the images carefully. Infer a coherent story order and use the reference frames as visual-style guidance. These are still images: do not claim to have watched motion, measured original speed, or heard the soundtrack.
 
 Create an actionable edit decision list for the renderer. The renderer supports:
-- per-clip speed: exactly 1, 0.75, or 0.5 (0.5 is strong slow motion; use it selectively for visually important action/highlight moments, not every clip)
+- per-clip speed: exactly 1, 0.75, 0.65, or 0.5 (use slow motion selectively for visually important moments)
 - per-clip subtle animated centre push-in zoom: true or false
-- a consistent subtle cinematic colour treatment
+- per-clip subtle impact shake: true or false, only for visually intense highlight moments
+- clip order, source trimming, selectable cut/fade/crossfade transitions, colour grade, audio mix, and timed caption overlays are applied by the local renderer when configured by the user
 - clip ordering
 The renderer does NOT currently support beat detection, music analysis, optical-flow frame interpolation, captions, complex transitions, or arbitrary effects. Do not pretend those are rendered. You may recommend one visually distinctive sampled frame per clip as a highlight candidate, but do not claim to detect motion, action timing, or exact event timestamps.
 
@@ -40,8 +41,8 @@ Return ONLY valid JSON with this exact structure:
  "storyArc":"opening, build-up, climax and ending in a few sentences",
  "clipOrder":[0,1],
  "clipEffects":[
-   {"clipIndex":0,"speed":0.5,"zoom":true,"reason":"brief reason based on visible content"},
-   {"clipIndex":1,"speed":1,"zoom":false,"reason":"brief reason"}
+   {"clipIndex":0,"speed":0.5,"zoom":true,"shake":false,"reason":"brief reason based on visible content"},
+   {"clipIndex":1,"speed":1,"zoom":false,"shake":false,"reason":"brief reason"}
  ],
  "highlightPicks":[{"clipIndex":0,"frameLabel":"middle","score":9,"reason":"brief visible-content reason"}],
  "transitions":"state honestly that the current renderer uses clean cuts between clips",
@@ -50,7 +51,7 @@ Return ONLY valid JSON with this exact structure:
  "notes":["short actionable editing note"]
 }
 
-clipOrder must contain every source clip index exactly once. clipEffects must contain exactly one entry per source clip and use only the supported speeds 1, 0.75, or 0.5. Use slow motion only when the visible frame content suggests a highlight/action beat; if uncertain, choose 1.0. Set zoom true only for selected hero moments. Do not invent clips or content.`,
+clipOrder must contain every source clip index exactly once. clipEffects must contain exactly one entry per source clip and use only the supported speeds 1, 0.75, 0.65, or 0.5. Use slow motion only when the visible frame content suggests a highlight/action beat; if uncertain, choose 1.0. Set zoom true only for selected hero moments. Set shake true only for a visually intense highlight and otherwise false. Do not invent clips or content.`,
     ];
 
     for (const frame of frames) {
@@ -87,11 +88,12 @@ clipOrder must contain every source clip index exactly once. clipEffects must co
     }) : [];
     editPlan.clipEffects = clips.map((clip: {index:number}) => {
       const found = rawEffects.find((item: any) => item && item.clipIndex === clip.index);
-      const speed = found?.speed === 0.5 || found?.speed === 0.75 ? found.speed : 1;
+      const speed = found?.speed === 0.5 || found?.speed === 0.65 || found?.speed === 0.75 ? found.speed : 1;
       return {
         clipIndex: clip.index,
         speed,
         zoom: found?.zoom === true,
+        shake: found?.shake === true,
         reason: typeof found?.reason === "string" ? found.reason.slice(0, 220) : "Balanced pacing."
       };
     });
