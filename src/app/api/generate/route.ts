@@ -31,6 +31,7 @@ Create an actionable edit decision list for the renderer. The renderer supports:
 - per-clip speed: 0.3, 0.4, 0.5, 0.65, 0.75, 1, 1.5, or 2 (use slow motion selectively for visually important moments)
 - per-clip subtle animated centre push-in zoom: true or false
 - per-clip subtle impact shake: true or false, only for visually intense highlight moments
+- per-clip brief flash: true or false, only at a deliberate impact transition, never on every clip
 - clip order, source trimming, selectable cut/fade/crossfade transitions, colour grade, audio mix, and timed caption overlays are applied by the local renderer when configured by the user
 - selectable clean cuts, fades and short crossfades between clips
 - source in/out trimming and ordered segments
@@ -46,7 +47,7 @@ Return ONLY valid JSON with this exact structure:
  "storyArc":"opening, build-up, climax and ending in a few sentences",
  "clipOrder":[0,1],
  "clipEffects":[
-   {"clipIndex":0,"speed":0.5,"zoom":true,"shake":false,"reason":"brief reason based on visible content"},
+   {"clipIndex":0,"speed":0.5,"zoom":true,"shake":false,"flash":false,"reason":"brief reason based on visible content"},
    {"clipIndex":1,"speed":1,"zoom":false,"shake":false,"reason":"brief reason"}
  ],
  "highlightPicks":[{"clipIndex":0,"frameLabel":"middle","score":9,"reason":"brief visible-content reason"}],
@@ -99,6 +100,7 @@ clipOrder must contain every source clip index exactly once. clipEffects must co
         speed,
         zoom: found?.zoom === true,
         shake: found?.shake === true,
+        flash: found?.flash === true,
         reason: typeof found?.reason === "string" ? found.reason.slice(0, 220) : "Balanced pacing."
       };
     });
