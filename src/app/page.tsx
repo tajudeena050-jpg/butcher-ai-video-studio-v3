@@ -121,6 +121,13 @@ export default function Home() {
   const [activePreviewIndex, setActivePreviewIndex] = useState(0);
   const [clipPreviewUrls, setClipPreviewUrls] = useState<string[]>([]);
   const [referencePreviewUrl, setReferencePreviewUrl] = useState("");
+  const [musicPreviewUrl, setMusicPreviewUrl] = useState("");
+  useEffect(() => {
+    if (!music) { setMusicPreviewUrl(""); return; }
+    const url = URL.createObjectURL(music);
+    setMusicPreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [music]);
   useEffect(() => {
     if (!reference) { setReferencePreviewUrl(""); return; }
     const url = URL.createObjectURL(reference);
@@ -776,7 +783,7 @@ export default function Home() {
         <section className="narrative-assets">
           <label className="narrative-asset-button"><Upload size={16}/> Inspo video<input type="file" accept="video/*" onChange={e=>setReference(e.target.files?.[0]||null)}/></label>
           <label className="narrative-asset-button"><span className="text-lg">♫</span> Import Song<input type="file" accept="audio/*" onChange={e=>{setMusic(e.target.files?.[0]||null);setBeatInfo(null);setMusicWaveform([]);}}/></label>
-          {music && <audio controls preload="metadata" src={URL.createObjectURL(music)} className="narrative-audio-player"/>}
+          {music && musicPreviewUrl && <audio controls preload="metadata" src={musicPreviewUrl} className="narrative-audio-player"/>}
         </section>
         <form className="narrative-prompt" onSubmit={e=>{e.preventDefault();void generateEditingPlan();}}>
           <label htmlFor="narrative-prompt-input" className="sr-only">Ask anything</label>
@@ -792,6 +799,7 @@ export default function Home() {
           <label><input type="checkbox" checked={manualEffects[activePreviewIndex]?.shake ?? false} onChange={e=>setManualEffects(v=>({...v,[activePreviewIndex]:{...(v[activePreviewIndex]??{speed:1,zoom:false,shake:false}),shake:e.target.checked}}))}/> Impact shake on selected clip</label>
           <label>Music volume <input type="range" min="0" max="1" step="0.05" value={musicVolume} onChange={e=>setMusicVolume(Number(e.target.value))}/></label>
           <button onClick={analyseSoundtrack} disabled={!music||analysingMusic}>{analysingMusic?"Analysing beat…":"Analyse song beat"}</button>
+          <button onClick={snapTrimsToBeats} disabled={!beatInfo}>Snap clip trims to beats</button>
           {beatInfo && <p>{beatInfo.bpm} BPM detected · {beatInfo.beats} peaks</p>}
         </div></details>
         <section id="narrative-export" className="narrative-export-panel">
