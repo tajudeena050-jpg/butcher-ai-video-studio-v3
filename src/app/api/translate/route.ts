@@ -21,7 +21,7 @@ export async function POST(request: Request) {
       generationConfig: { responseMimeType: "application/json", temperature: 0.1 }
     });
     const result = await model.generateContent([
-      "Translate each caption into the requested language. Preserve meaning, names, tone, and order. Keep each translation concise enough for an on-screen subtitle. Return only JSON with this exact shape: {\\"translations\\":[\\"...\\"]}. Return exactly one translation for each input item.",
+      'Translate each caption into the requested language. Preserve meaning, names, tone, and order. Keep each translation concise enough for an on-screen subtitle. Return only JSON with this exact shape: {"translations":["..."]}. Return exactly one translation for each input item.',
       JSON.stringify({ language, cues })
     ]);
     const parsed = JSON.parse(result.response.text()) as { translations?: unknown[] };
