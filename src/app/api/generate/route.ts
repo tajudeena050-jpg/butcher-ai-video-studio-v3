@@ -25,7 +25,7 @@ User's creative direction: ${prompt}
 Source clips (zero-based indices):
 ${clips.map((clip: {index:number;name:string;size:number}) => `Clip ${clip.index}: ${String(clip.name).slice(0,120)}`).join("\n")}
 
-You receive three still frames per source clip and, if supplied, three still frames from a reference edit. Frames with clipIndex -1 are the reference. Inspect the images carefully. Infer a coherent story order and use the reference frames as visual-style guidance. These are still images: do not claim to have watched motion, measured original speed, or heard the soundtrack.
+The user prompt is the highest-priority creative instruction. Follow it exactly wherever the renderer supports it; never add captions, titles, logos, or text unless explicitly requested. If the prompt explicitly asks for slow motion, recommend 0.5 speed on the relevant clips; if it asks for fast editing, use faster pacing. You receive three still frames per source clip and, if supplied, three still frames from a reference edit. Frames with clipIndex -1 are the reference and are provided first. Inspect reference stills first, then source stills. Use the reference as style guidance, but do not claim to have inspected motion, transitions, beat timing, or audio from still images. These are still images: do not claim to have watched motion, measured original speed, or heard the soundtrack.
 
 Create an actionable edit decision list for the renderer. The renderer supports:
 - per-clip speed: exactly 1, 0.75, 0.65, or 0.5 (use slow motion selectively for visually important moments)
