@@ -363,7 +363,7 @@ export default function Home() {
           ? `scale=${outputWidth + 102}:${outputHeight + 58}:force_original_aspect_ratio=increase,crop=${outputWidth}:${outputHeight}:x='(iw-ow)/2+10*sin(t*42)':y='(ih-oh)/2+10*cos(t*37)'`
           : `scale=${outputWidth}:${outputHeight}:force_original_aspect_ratio=increase,crop=${outputWidth}:${outputHeight}`;
         const motionZoom = effect?.zoom
-          ? ",zoompan=z='min(zoom+0.0012,1.07)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${outputWidth}x${outputHeight}:fps=30"
+          ? `,zoompan=z='min(zoom+0.0012,1.07)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${outputWidth}x${outputHeight}:fps=30`
           : ",fps=30";
         const fadeFilters = transitionStyle === "fade" ? ",fade=t=in:st=0:d=0.18,fade=t=out:st=" + Math.max(0, sourceDuration / speed - 0.18).toFixed(3) + ":d=0.18" : "";
         const videoFilter = "setpts=" + pts + "*PTS," + baseScale + motionZoom + ",setsar=1,eq=contrast=1.06:saturation=1.12:brightness=0.01" + fadeFilters;
