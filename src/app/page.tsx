@@ -138,7 +138,7 @@ export default function Home() {
         const input = "source_" + sourceIndex + ".bin";
         const output = "part_" + position + ".mp4";
         setStatus("Preparing clip " + (position + 1) + " of " + uniqueOrder.length + "…");
-        await ffmpeg.exec(["-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale=720:1280:force_original_aspect_ratio=decrease,pad=720:1280:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", output]);
+        await ffmpeg.exec(["-i", input, "-map", "0:v:0", "-map", "0:a:0?", "-vf", "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "27", "-c:a", "aac", "-ar", "48000", "-ac", "2", "-movflags", "+faststart", output]);
         list.push("file '" + output + "'");
       }
       await ffmpeg.writeFile("edit_list.txt", new TextEncoder().encode(list.join("\n")));
