@@ -55,7 +55,10 @@ async function sampleVideo(file: File, clipIndex: number): Promise<FrameSample[]
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("This browser cannot sample video frames.");
     const samples: FrameSample[] = [];
-    for (const [label, fraction] of [["opening", 0.12], ["middle", 0.5], ["ending", 0.88]] as const) {
+    const samplePoints = clipIndex === -1
+      ? [["opening", 0.06], ["early", 0.27], ["middle", 0.5], ["late", 0.73], ["ending", 0.94]] as const
+      : [["opening", 0.12], ["middle", 0.5], ["ending", 0.88]] as const;
+    for (const [label, fraction] of samplePoints) {
       video.currentTime = Math.min(Math.max(0, video.duration * fraction), Math.max(0, video.duration - 0.08));
       await waitFor(video, "seeked");
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
@@ -263,6 +266,26 @@ export default function Home() {
       const instruction = prompt.toLowerCase();
       const asksSlow = /slow[ -]?mo|slow motion/.test(instruction);
       const asksFast = /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction);
+      const asksBeatSync = /beat[ -]?sync|sync (the )?cuts|cuts? on (the )?beat|on[- ]beat/.test(instruction);
+      let renderTrims = trimRanges;
+      if (asksBeatSync && music) {
+        const detected = await analyseSoundtrack();
+        if (detected) {
+          const beatDuration = 60 / detected.bpm;
+          const synced: Record<number, TrimRange> = { ...trimRanges };
+          for (const clipIndex of (manualOrder ?? editPlan.clipOrder ?? clips.map((_, i) => i))) {
+            const current = trimRanges[clipIndex] ?? { start: 0, end: clipDurations[clipIndex] || 0 };
+            const selectedEffect = editPlan.clipEffects?.find(effect => effect.clipIndex === clipIndex);
+            const speed = asksSlow ? 0.5 : asksFast ? 1.5 : Number(selectedEffect?.speed) || 1;
+            const sourceAvailable = Math.max(0.1, Math.min(current.end, clipDurations[clipIndex] || current.end) - current.start);
+            const outputDuration = sourceAvailable / Math.max(0.3, speed);
+            const beatCount = Math.max(1, Math.round(outputDuration / beatDuration));
+            const targetSourceDuration = Math.min(sourceAvailable, beatCount * beatDuration * Math.max(0.3, speed));
+            synced[clipIndex] = { start: current.start, end: current.start + Math.max(0.1, targetSourceDuration) };
+          }
+          renderTrims = synced;
+        }
+      }
       if (asksSlow) editPlan.clipEffects = clips.map((_, clipIndex) => ({ ...(editPlan.clipEffects?.find(effect => effect.clipIndex === clipIndex) || { clipIndex }), clipIndex, speed: 0.5 }));
       else if (asksFast) editPlan.clipEffects = clips.map((_, clipIndex) => ({ ...(editPlan.clipEffects?.find(effect => effect.clipIndex === clipIndex) || { clipIndex }), clipIndex, speed: 1.5 }));
       if (/no text|no captions|without text|clean video/.test(instruction)) {
@@ -271,15 +294,15 @@ export default function Home() {
       setPlan(editPlan);
       setPlanText(data.plan || "Gemini analysed the supplied frames.");
       setStatus("Gemini built your edit plan. Starting the automatic video render…");
-      await renderVideo(editPlan);
+      await renderVideo(editPlan, renderTrims, asksBeatSync);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not analyse these videos.");
       setStatus("");
     } finally { setLoading(false); }
   }
 
-  async function analyseSoundtrack() {
-    if (!music || analysingMusic) return;
+  async function analyseSoundtrack(): Promise<{ bpm: number; beats: number; times: number[] } | null> {
+    if (!music || analysingMusic) return null;
     setAnalysingMusic(true); setError(""); setBeatInfo(null);
     let audioContext: AudioContext | null = null;
     try {
@@ -325,10 +348,13 @@ export default function Home() {
       const bpmValues = intervals.map(interval => 60 / interval).map(value => value < 80 ? value * 2 : value > 160 ? value / 2 : value);
       const sorted = bpmValues.sort((a, b) => a - b);
       const bpm = Math.round(sorted[Math.floor(sorted.length / 2)]);
-      setBeatInfo({ bpm, beats: peaks.length, times: peaks });
+      const detected = { bpm, beats: peaks.length, times: peaks };
+      setBeatInfo(detected);
       setStatus("Estimated soundtrack tempo: " + bpm + " BPM. The soundtrack will be included in the MP4.");
+      return detected;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not analyse this soundtrack.");
+      return null;
     } finally {
       if (audioContext && audioContext.state !== "closed") await audioContext.close();
       setAnalysingMusic(false);
@@ -513,9 +539,10 @@ export default function Home() {
     } finally { setRendering(false); }
   }
 
-  async function renderVideo(planOverride?: EditPlan) {
+  async function renderVideo(planOverride?: EditPlan, trimOverride?: Record<number, TrimRange>, beatSync = false) {
     const activePlan = planOverride ?? plan;
-    const activeTransition = /smooth|soft transition|cinematic transition/.test(prompt.toLowerCase()) ? "crossfade" : transitionStyle;
+    const activeTrims = trimOverride ?? trimRanges;
+    const activeTransition = beatSync ? "cut" : /smooth|soft transition|cinematic transition/.test(prompt.toLowerCase()) ? "crossfade" : transitionStyle;
     if (!clips.length || !activePlan || rendering) return;
     if (totalSize + (music?.size || 0) + (ambience?.size || 0) > 120 * 1024 * 1024) { setError("For this phone-friendly version, keep your clips and soundtrack combined under 120 MB."); return; }
     setRendering(true); setError(""); setProgress(0); setStatus("Preparing your edit…");
@@ -540,7 +567,7 @@ export default function Home() {
         const instruction = prompt.toLowerCase();
         const promptSpeed = /slow[ -]?mo|slow motion/.test(instruction) ? 0.5 : /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction) ? 1.5 : null;
         const speed = promptSpeed ?? ([0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(effect?.speed)) ? Number(effect?.speed) : 1);
-        const trim = trimRanges[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
+        const trim = activeTrims[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
         const trimStart = Math.max(0, Math.min(trim.start, Math.max(0, (clipDurations[sourceIndex] || trim.end) - 0.1)));
         const trimEnd = Math.max(trimStart + 0.1, Math.min(trim.end, clipDurations[sourceIndex] || trim.end));
         const sourceDuration = Math.max(0.1, trimEnd - trimStart);
@@ -576,7 +603,7 @@ export default function Home() {
       if (activeTransition === "crossfade" && uniqueOrder.length > 1) {
         const transitionSeconds = 0.25;
         const durations = uniqueOrder.map(sourceIndex => {
-          const trim = trimRanges[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
+          const trim = activeTrims[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
           const speed = manualEffects[sourceIndex]?.speed ?? activePlan.clipEffects?.find(item => item.clipIndex === sourceIndex)?.speed ?? 1;
           const safeSpeed = [0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(speed)) ? Number(speed) : 1;
           return Math.max(0.1, (trim.end - trim.start) / safeSpeed);
@@ -744,7 +771,7 @@ export default function Home() {
         <section className="narrative-assets">
           <label className="narrative-asset-button"><Upload size={16}/> Inspo video<input type="file" accept="video/*" onChange={e=>setReference(e.target.files?.[0]||null)}/></label>
           <label className="narrative-asset-button"><span className="text-lg">♫</span> Import Song<input type="file" accept="audio/*" onChange={e=>{setMusic(e.target.files?.[0]||null);setBeatInfo(null);setMusicWaveform([]);}}/></label>
-          
+          {music && <audio controls preload="metadata" src={URL.createObjectURL(music)} className="narrative-audio-player"/>}
         </section>
         <form className="narrative-prompt" onSubmit={e=>{e.preventDefault();void generateEditingPlan();}}>
           <label htmlFor="narrative-prompt-input" className="sr-only">Ask anything</label>
