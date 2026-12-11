@@ -89,8 +89,6 @@ export default function Home() {
   const [ambience, setAmbience] = useState<File | null>(null);
   const [ambienceVolume, setAmbienceVolume] = useState(0.25);
   const [beatInfo, setBeatInfo] = useState<{ bpm: number; beats: number; times: number[] } | null>(null);
-  const [ambience, setAmbience] = useState<File | null>(null);
-  const [ambienceVolume, setAmbienceVolume] = useState(0.25);
   const [versions, setVersions] = useState<Array<{ savedAt: string; prompt: string; order: number[]; trims: Record<number, TrimRange>; effects: Record<number, { speed: number; zoom: boolean; shake: boolean }>; titleText: string; transitionStyle: "cut" | "fade" }>>([]);
   const [draggedClip, setDraggedClip] = useState<number | null>(null);
   const [transitionStyle, setTransitionStyle] = useState<"cut" | "fade">("cut");
