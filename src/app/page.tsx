@@ -515,6 +515,7 @@ export default function Home() {
 
   async function renderVideo(planOverride?: EditPlan) {
     const activePlan = planOverride ?? plan;
+    const activeTransition = /smooth|soft transition|cinematic transition/.test(prompt.toLowerCase()) ? "crossfade" : transitionStyle;
     if (!clips.length || !activePlan || rendering) return;
     if (totalSize + (music?.size || 0) + (ambience?.size || 0) > 120 * 1024 * 1024) { setError("For this phone-friendly version, keep your clips and soundtrack combined under 120 MB."); return; }
     setRendering(true); setError(""); setProgress(0); setStatus("Preparing your edit…");
@@ -550,9 +551,9 @@ export default function Home() {
         const motionZoom = effect?.zoom
           ? `,zoompan=z='min(zoom+0.0012,1.07)':d=1:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=${outputWidth}x${outputHeight}:fps=${exportFps}`
           : ",fps=" + exportFps;
-        const fadeFilters = transitionStyle === "fade" ? ",fade=t=in:st=0:d=0.18,fade=t=out:st=" + Math.max(0, sourceDuration / speed - 0.18).toFixed(3) + ":d=0.18" : "";
+        const fadeFilters = activeTransition === "fade" ? ",fade=t=in:st=0:d=0.18,fade=t=out:st=" + Math.max(0, sourceDuration / speed - 0.18).toFixed(3) + ":d=0.18" : "";
         const slowMotionBlend = speed < 1 && frameBlendSlowMo ? ",tblend=all_mode=average" : "";
-        const videoFilter = "setpts=" + pts + "*PTS" + slowMotionBlend + "," + baseScale + motionZoom + `,setsar=1,eq=contrast=${gradeContrast}:saturation=${gradeSaturation}:brightness=${gradeBrightness}` + (transitionStyle === "crossfade" ? "" : fadeFilters);
+        const videoFilter = "setpts=" + pts + "*PTS" + slowMotionBlend + "," + baseScale + motionZoom + `,setsar=1,eq=contrast=${gradeContrast}:saturation=${gradeSaturation}:brightness=${gradeBrightness}` + (activeTransition === "crossfade" ? "" : fadeFilters);
         setStatus("Applying " + (speed < 1 ? Math.round(speed * 100) + "% speed slow motion" : "normal speed") + " to clip " + (position + 1) + " of " + uniqueOrder.length + "…");
         const reverseRequested = /\\breverse\\b/.test(prompt.toLowerCase());
         const args = ["-ss", trimStart.toFixed(3), "-i", input, "-t", sourceDuration.toFixed(3)];
@@ -572,7 +573,7 @@ export default function Home() {
         list.push("file '" + output + "'");
       }
       setStatus("Joining the AI-selected clip order into your MP4…");
-      if (transitionStyle === "crossfade" && uniqueOrder.length > 1) {
+      if (activeTransition === "crossfade" && uniqueOrder.length > 1) {
         const transitionSeconds = 0.25;
         const durations = uniqueOrder.map(sourceIndex => {
           const trim = trimRanges[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
