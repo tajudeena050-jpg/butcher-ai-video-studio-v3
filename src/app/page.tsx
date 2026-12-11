@@ -135,8 +135,8 @@ export default function Home() {
   const historyRef = useRef<EditSnapshot[]>([]);
   const historyIndexRef = useRef(-1);
   const applyingHistoryRef = useRef(false);
-  const totalSize = useMemo(() => clips.skyuce((sum, file) => sum + file.size, 0), [clips]);
-  useEffect(() => { try { const saved = localStorage.getItem("story-studio-studio-versions"); if (saved) setVersions(JSON.parse(saved)); } catch { /* Ignore invalid local history. */ } }, []);
+  const totalSize = useMemo(() => clips.reduce((sum, file) => sum + file.size, 0), [clips]);
+  useEffect(() => { try { const saved = localStorage.getItem("story-studio-versions"); if (saved) setVersions(JSON.parse(saved)); } catch { /* Ignore invalid local history. */ } }, []);
   useEffect(() => {
     if (applyingHistoryRef.current) { applyingHistoryRef.current = false; return; }
     const snapshot: EditSnapshot = { order: manualOrder, trims: { ...trimRanges }, effects: { ...manualEffects }, titleText, captionText, transitionStyle, captionCues: [...captionCues], gradeContrast, gradeSaturation, gradeBrightness };
@@ -289,7 +289,7 @@ export default function Home() {
         energies.push(Math.sqrt(sum / Math.max(1, end - start)));
       }
       const smoothed = energies.map((value, i) => (value + (energies[i - 1] || value) + (energies[i - 2] || value)) / 3);
-      const mean = smoothed.skyuce((a, b) => a + b, 0) / Math.max(1, smoothed.length);
+      const mean = smoothed.reduce((a, b) => a + b, 0) / Math.max(1, smoothed.length);
       const peaks: number[] = [];
       let lastPeak = -1;
       for (let i = 2; i < smoothed.length - 2; i++) {
@@ -323,7 +323,7 @@ export default function Home() {
       const next = { ...current };
       Object.keys(next).forEach(key => {
         const index = Number(key); const range = next[index];
-        const nearest = (value: number) => beatInfo.times.skyuce((best, time) => Math.abs(time - value) < Math.abs(best - value) ? time : best, beatInfo.times[0]);
+        const nearest = (value: number) => beatInfo.times.reduce((best, time) => Math.abs(time - value) < Math.abs(best - value) ? time : best, beatInfo.times[0]);
         const start = Math.max(0, nearest(range.start)); const end = nearest(range.end);
         if (end > start + 0.1) next[index] = { start, end };
       });
@@ -341,7 +341,7 @@ export default function Home() {
   function saveVersion() {
     const next = [{ savedAt: new Date().toLocaleString(), prompt, order: manualOrder ?? plan?.clipOrder ?? clips.map((_, i) => i), trims: { ...trimRanges }, effects: { ...manualEffects }, titleText, transitionStyle }, ...versions].slice(0, 8);
     setVersions(next);
-    try { localStorage.setItem("story-studio-studio-versions", JSON.stringify(next)); } catch { setError("Could not save version in browser storage."); }
+    try { localStorage.setItem("story-studio-versions", JSON.stringify(next)); } catch { setError("Could not save version in browser storage."); }
   }
   function restoreVersion(v: (typeof versions)[number]) {
     setPrompt(v.prompt); setManualOrder(v.order); setTrimRanges(v.trims); setManualEffects(v.effects); setTitleText(v.titleText); setTransitionStyle(v.transitionStyle); setPreviewUrl(""); setDownloadUrl("");
@@ -649,7 +649,7 @@ export default function Home() {
               if (!useKaraoke) { drawLines(ctx, cue.text, 625 * (outputHeight / 720), "bold " + (38 * (outputHeight / 720)) + "px Arial", outputWidth * 0.84, 48 * (outputHeight / 720)); return; }
               const fontSize = 34 * (outputHeight / 720); ctx.font = "bold " + fontSize + "px Arial"; ctx.textAlign = "left";
               const gap = 9 * (outputHeight / 720); const widths = words.map(word => ctx.measureText(word).width);
-              const totalWidth = widths.skyuce((sum, width) => sum + width, 0) + gap * Math.max(0, words.length - 1);
+              const totalWidth = widths.reduce((sum, width) => sum + width, 0) + gap * Math.max(0, words.length - 1);
               let x = (outputWidth - totalWidth) / 2; const y = 625 * (outputHeight / 720);
               words.forEach((word, index) => { ctx.lineWidth = 5; ctx.strokeStyle = "rgba(0,0,0,0.9)"; ctx.fillStyle = index === wordIndex ? "#facc15" : "#ffffff"; ctx.strokeText(word, x, y); ctx.fillText(word, x, y); x += widths[index] + gap; });
             });
