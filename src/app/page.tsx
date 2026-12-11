@@ -637,7 +637,7 @@ export default function Home() {
           previous = output;
           timelineEnd += durations[index] - transitionSeconds;
         }
-        await ffmpeg.exec([...inputs, "-filter_complex", filters.join(";"), "-map", "[vout]", "-r", String(exportFps), "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "story-studio-final.mp4"]);
+        await ffmpeg.exec([...inputs, "-filter_complex", filters.join(";"), "-map", "[vout]", "-map", "0:a:0?", "-r", String(exportFps), "-c:v", "libx264", "-preset", "ultrafast", "-crf", "18", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "story-studio-final.mp4"]);
       } else {
         await ffmpeg.writeFile("edit_list.txt", new TextEncoder().encode(list.join("\n")));
         await ffmpeg.exec(["-f", "concat", "-safe", "0", "-i", "edit_list.txt", "-c", "copy", "-movflags", "+faststart", "story-studio-final.mp4"]);
