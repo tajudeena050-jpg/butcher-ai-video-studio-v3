@@ -554,7 +554,13 @@ export default function Home() {
         const slowMotionBlend = speed < 1 && frameBlendSlowMo ? ",tblend=all_mode=average" : "";
         const videoFilter = "setpts=" + pts + "*PTS" + slowMotionBlend + "," + baseScale + motionZoom + `,setsar=1,eq=contrast=${gradeContrast}:saturation=${gradeSaturation}:brightness=${gradeBrightness}` + (transitionStyle === "crossfade" ? "" : fadeFilters);
         setStatus("Applying " + (speed < 1 ? Math.round(speed * 100) + "% speed slow motion" : "normal speed") + " to clip " + (position + 1) + " of " + uniqueOrder.length + "…");
-        const args = ["-ss", trimStart.toFixed(3), "-i", input, "-t", sourceDuration.toFixed(3), "-map", "0:v:0", "-map", "0:a:0?", "-vf", videoFilter];
+        const reverseRequested = /\\breverse\\b/.test(prompt.toLowerCase());
+        const args = ["-ss", trimStart.toFixed(3), "-i", input, "-t", sourceDuration.toFixed(3)];
+        if (reverseRequested) {
+          args.push("-filter_complex", "[0:v]" + videoFilter + ",split=2[vnormal][vreversein];[vreversein]reverse[vreverse];[vnormal][vreverse]concat=n=2:v=1:a=0[vout]", "-map", "[vout]", "-map", "0:a:0?");
+        } else {
+          args.push("-map", "0:v:0", "-map", "0:a:0?", "-vf", videoFilter);
+        }
         if (speed !== 1 || voiceEnhance) {
           const audioFilters: string[] = [];
           if (speed < 0.5) audioFilters.push("atempo=0.5", "atempo=" + (speed / 0.5)); else if (speed !== 1) audioFilters.push("atempo=" + speed);
