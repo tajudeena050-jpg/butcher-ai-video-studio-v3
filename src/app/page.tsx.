@@ -7,16 +7,16 @@ import {
   Upload,
   WandSparkles,
   Scissors,
-  Settings,
   Play,
   Sparkles,
   Video,
-  Clock3
+  Clock3,
+  Settings,
 } from "lucide-react";
 
 export default function Home() {
   const [prompt, setPrompt] = useState("");
-  const [fileName, setFileName] = useState("");
+  const [file, setFile] = useState<File | null>(null);
 
   return (
     <main className="min-h-screen bg-[#050505] text-white">
@@ -27,6 +27,7 @@ export default function Home() {
           </h1>
           <p className="text-xs text-gray-500">VIDEO STUDIO</p>
         </div>
+
         <span className="rounded-full border border-red-800 px-3 py-1 text-xs text-red-400">
           STUDIO V3
         </span>
@@ -37,9 +38,11 @@ export default function Home() {
           <p className="mb-3 text-sm font-bold tracking-[0.3em] text-red-500">
             YOUR CREATIVE WORKSPACE
           </p>
+
           <h2 className="text-4xl font-black md:text-6xl">
             EDIT WITHOUT <span className="text-red-600">LIMITS.</span>
           </h2>
+
           <p className="mt-4 text-gray-400">
             Turn your ideas into professional videos with AI.
           </p>
@@ -58,19 +61,20 @@ export default function Home() {
               <span className="mt-2 text-xs text-gray-500">
                 MP4, MOV or WebM
               </span>
+
               <input
                 type="file"
                 accept="video/*"
                 className="hidden"
                 onChange={(e) =>
-                  setFileName(e.target.files?.[0]?.name || "")
+                  setFile(e.target.files?.[0] || null)
                 }
               />
             </label>
 
-            {fileName && (
+            {file && (
               <p className="mt-3 break-all text-sm text-green-400">
-                Selected: {fileName}
+                Selected: {file.name}
               </p>
             )}
           </div>
@@ -110,9 +114,9 @@ export default function Home() {
         </div>
 
         <button
-          disabled={!fileName || !prompt.trim()}
+          disabled={!file || !prompt.trim()}
           onClick={() =>
-            alert("Studio interface ready. AI processing will be connected next.")
+            alert("Studio interface ready. AI video processing is the next integration.")
           }
           className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl bg-red-700 p-4 font-black transition hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-40"
         >
