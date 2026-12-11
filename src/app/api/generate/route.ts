@@ -32,8 +32,13 @@ Create an actionable edit decision list for the renderer. The renderer supports:
 - per-clip subtle animated centre push-in zoom: true or false
 - per-clip subtle impact shake: true or false, only for visually intense highlight moments
 - clip order, source trimming, selectable cut/fade/crossfade transitions, colour grade, audio mix, and timed caption overlays are applied by the local renderer when configured by the user
-- clip ordering
-The renderer does NOT currently support beat detection, music analysis, optical-flow frame interpolation, captions, complex transitions, or arbitrary effects. Do not pretend those are rendered. You may recommend one visually distinctive sampled frame per clip as a highlight candidate, but do not claim to detect motion, action timing, or exact event timestamps.
+- selectable clean cuts, fades and short crossfades between clips
+- source in/out trimming and ordered segments
+- soundtrack and ambience mixing with separate offsets and volume controls
+- title overlays, caption overlays and timed caption cues
+- colour grading, voice cleanup, and selectable export aspect ratio, resolution and frame rate
+- client-side soundtrack tempo/energy estimation and optional manual trim snapping to detected beat peaks (the audio itself is not sent to Gemini)
+The AI receives sampled still frames, not continuous footage or source audio. Do not claim to have heard dialogue/music, measured motion, found exact action timestamps, or performed optical-flow interpolation. The renderer does not yet implement speed ramps, subject masking, split-screen layouts, or automatic word-boundary removal. You may recommend one visually distinctive sampled frame per clip as a highlight candidate, but do not invent motion or dialogue.
 
 Return ONLY valid JSON with this exact structure:
 {
@@ -45,13 +50,13 @@ Return ONLY valid JSON with this exact structure:
    {"clipIndex":1,"speed":1,"zoom":false,"shake":false,"reason":"brief reason"}
  ],
  "highlightPicks":[{"clipIndex":0,"frameLabel":"middle","score":9,"reason":"brief visible-content reason"}],
- "transitions":"state honestly that the current renderer uses clean cuts between clips",
+ "transitions":"recommend a supported cut, fade or short crossfade based on pacing",
  "colorGrade":"brief description of the subtle cinematic grade",
  "soundDesign":"soundtrack recommendation only; do not claim audio was heard",
  "notes":["short actionable editing note"]
 }
 
-clipOrder must contain every source clip index exactly once. clipEffects must contain exactly one entry per source clip and use only the supported speeds 1, 0.75, 0.65, or 0.5. Use slow motion only when the visible frame content suggests a highlight/action beat; if uncertain, choose 1.0. Set zoom true only for selected hero moments. Set shake true only for a visually intense highlight and otherwise false. Do not invent clips or content.`,
+clipOrder must contain every source clip index exactly once. clipEffects must contain exactly one entry per source clip and use only the supported speeds 1, 0.75, 0.65, or 0.5. Use slow motion only when the visible frame content suggests a highlight/action beat; if uncertain, choose 1.0. Set zoom true only for selected hero moments. Set shake true only for a visually intense highlight and otherwise false. Do not invent clips or content. Keep every recommendation achievable by the renderer.`,
     ];
 
     for (const frame of frames) {
