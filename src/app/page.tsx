@@ -529,7 +529,9 @@ export default function Home() {
         const aiEffect = activePlan.clipEffects?.find(item => item.clipIndex === sourceIndex);
         const manual = manualEffects[sourceIndex];
         const effect = { ...aiEffect, ...manual };
-        const speed = [0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(effect?.speed)) ? Number(effect?.speed) : 1;
+        const instruction = prompt.toLowerCase();
+        const promptSpeed = /slow[ -]?mo|slow motion/.test(instruction) ? 0.5 : /fast edit|fast[- ]paced|speed up|make it faster/.test(instruction) ? 1.5 : null;
+        const speed = promptSpeed ?? ([0.3, 0.4, 0.5, 0.65, 0.75, 1.5, 2].includes(Number(effect?.speed)) ? Number(effect?.speed) : 1);
         const trim = trimRanges[sourceIndex] ?? { start: 0, end: clipDurations[sourceIndex] || 0 };
         const trimStart = Math.max(0, Math.min(trim.start, Math.max(0, (clipDurations[sourceIndex] || trim.end) - 0.1)));
         const trimEnd = Math.max(trimStart + 0.1, Math.min(trim.end, clipDurations[sourceIndex] || trim.end));
@@ -546,7 +548,7 @@ export default function Home() {
         const videoFilter = "setpts=" + pts + "*PTS" + slowMotionBlend + "," + baseScale + motionZoom + `,setsar=1,eq=contrast=${gradeContrast}:saturation=${gradeSaturation}:brightness=${gradeBrightness}` + (transitionStyle === "crossfade" ? "" : fadeFilters);
         setStatus("Applying " + (speed < 1 ? Math.round(speed * 100) + "% speed slow motion" : "normal speed") + " to clip " + (position + 1) + " of " + uniqueOrder.length + "…");
         const args = ["-ss", trimStart.toFixed(3), "-i", input, "-t", sourceDuration.toFixed(3), "-map", "0:v:0", "-map", "0:a:0?", "-vf", videoFilter];
-        if (speed < 1 || voiceEnhance) {
+        if (speed !== 1 || voiceEnhance) {
           const audioFilters: string[] = [];
           if (speed < 0.5) audioFilters.push("atempo=0.5", "atempo=" + (speed / 0.5)); else if (speed !== 1) audioFilters.push("atempo=" + speed);
           if (voiceEnhance) audioFilters.push("highpass=f=80", "lowpass=f=12000", "afftdn=nf=-25");
@@ -605,7 +607,8 @@ export default function Home() {
         await ffmpeg.exec([...inputs, "-filter_complex", filters.join(";"), "-map", "0:v:0", "-map", "[aout]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", "story-studio-with-audio-lanes.mp4"]);
         currentOutput = "story-studio-with-audio-lanes.mp4";
       }
-      if (titleText.trim() || captionText.trim() || captionCues.length) {
+      const promptForbidsText = /no text|no captions|without text|clean video/.test(prompt.toLowerCase());
+      if (!promptForbidsText && (titleText.trim() || captionText.trim() || captionCues.length)) {
         setStatus("Rendering title, caption and timed caption overlays…");
         const makeOverlay = async (name: string, draw: (ctx: CanvasRenderingContext2D) => void) => {
           const canvas = document.createElement("canvas");
@@ -727,7 +730,7 @@ export default function Home() {
         <section className="narrative-assets">
           <label className="narrative-asset-button"><Upload size={16}/> Inspo video<input type="file" accept="video/*" onChange={e=>setReference(e.target.files?.[0]||null)}/></label>
           <label className="narrative-asset-button"><span className="text-lg">♫</span> Import Song<input type="file" accept="audio/*" onChange={e=>{setMusic(e.target.files?.[0]||null);setBeatInfo(null);setMusicWaveform([]);}}/></label>
-          {music && <audio controls src={URL.createObjectURL(music)} className="narrative-audio-player"/>}
+          
         </section>
         <form className="narrative-prompt" onSubmit={e=>{e.preventDefault();void generateEditingPlan();}}>
           <label htmlFor="narrative-prompt-input" className="sr-only">Ask anything</label>
